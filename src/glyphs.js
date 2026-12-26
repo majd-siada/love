@@ -13,16 +13,18 @@ export function createGlyphSource(inkOf, measure) {
     if (glyph.kids) return glyph.kids;
     const words = stream(glyph.theme, glyph.seed);
     const kids = [];
-    for (const run of inkOf(glyph.ch)) {
-      const width = run.x1 - run.x0;
-      const tall = run.h * 1.08;
+    for (const run of inkOf(glyph.ch, glyph.script)) {
+      // A margin on every side keeps neighbouring words apart.
+      const inset = Math.min(run.h * 0.18, (run.x1 - run.x0) * 0.08);
+      const width = run.x1 - run.x0 - inset * 2;
+      const tall = run.h * 0.8;
       const text = words.take(Math.max(1, Math.round(width / (tall * 0.46))));
       let advance = 0;
-      for (const ch of text) advance += measure(ch);
+      for (const ch of text) advance += measure(ch) + 0.04;
       const s = Math.min(tall, width / advance);
-      let x = run.x0 + (width - advance * s) / 2;
+      let x = run.x0 + inset + (width - advance * s) / 2;
       for (const ch of text) {
-        const w = measure(ch) * s;
+        const w = (measure(ch) + 0.04) * s;
         if (ch !== ' ') {
           kids.push({ ch, x: x + w / 2, y: run.y, s, r: 0, theme: glyph.theme, seed: mix(glyph.seed, kids.length) });
         }

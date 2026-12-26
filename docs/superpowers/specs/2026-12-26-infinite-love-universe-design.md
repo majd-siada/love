@@ -32,3 +32,9 @@ An enlarged static image; cliché, childish or repetitive lines.
 
 ## Left to the builder
 Layout geometry, the poetry itself, typography, particle behaviour.
+
+## Revision: visual quality and readability
+- Canvas backing follows the display's pixel density, up to 7680×4320.
+- Readability outranks floral density: no two lines of text may touch. Roses, stems,
+  leaves and names are laid out in separate space, enforced by a collision test.
+- Petal phrases are always complete.

@@ -1,27 +1,61 @@
 import { apply, compose, frameOf } from './camera.js';
 import { THEMES } from './verses.js';
-import { FONT } from './ink.js';
+import { fontFor } from './fonts.js';
 import { reveal } from './reveal.js';
 
-const SPRITE_EM = 48;
+// Cached letters at several sizes, always scaled down, never up, so they stay
+// sharp at any pixel density. Above the largest, letters are drawn as vectors.
+const TIERS = [32, 64, 128];
 const sprites = new Map();
 
-/** Small letters are stamped from a cache: far cheaper than fillText. */
-function sprite(ch, color) {
-  const key = ch + color;
+function sprite(ch, color, script, em) {
+  const key = ch + color + em + (script ? '~' : '');
   let c = sprites.get(key);
   if (!c) {
     c = document.createElement('canvas');
-    c.width = c.height = SPRITE_EM * 1.5;
+    c.width = c.height = em * 2;
     const g = c.getContext('2d');
-    g.font = `700 ${SPRITE_EM}px ${FONT}`;
+    g.font = fontFor(em, script);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = color;
-    g.fillText(ch, c.width / 2, c.height / 2);
+    g.fillText(ch, em, em);
     sprites.set(key, c);
   }
   return c;
+}
+
+function trace(ctx, points, close) {
+  ctx.beginPath();
+  for (const [x, y] of points) ctx.lineTo(x, y);
+  if (close) ctx.closePath();
+}
+
+/** One petal body: soft shading behind the words and a lit lip beside them. */
+function petal(ctx, group, alpha) {
+  const [deep, mid, lit] = group.palette;
+  const [ox, oy] = group.origin;
+  const { reach } = group;
+
+  trace(ctx, group.outline, true);
+  const body = ctx.createRadialGradient(ox, oy, reach * 0.35, ox, oy, reach * 1.08);
+  body.addColorStop(0, '#000000');
+  body.addColorStop(0.62, deep);
+  body.addColorStop(1, mid);
+  ctx.globalAlpha = 0.82 * alpha;
+  ctx.fillStyle = body;
+  ctx.fill();
+
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = lit;
+  ctx.lineCap = 'round';
+  trace(ctx, group.rim, false);
+  for (const [width, strength] of [[2.4, 0.07], [0.7, 0.32]]) {
+    ctx.lineWidth = width;
+    ctx.globalAlpha = strength * alpha;
+    ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
 }
 
 const colorOf = (glyph) => glyph.color ?? THEMES[glyph.theme].colors[glyph.seed % 3];
@@ -33,7 +67,7 @@ const colorOf = (glyph) => glyph.color ?? THEMES[glyph.theme].colors[glyph.seed 
 export function draw(ctx, scene, cam, view, childrenOf) {
   const { width, height, dpr, aim } = view;
   const hw = width / 2, hh = height / 2;
-  let nearest = null, best = Infinity;
+  let nearest = null, best = Infinity, motes = null;
 
   const setFrame = (m) =>
     ctx.setTransform(m.a * dpr, m.b * dpr, -m.b * dpr, m.a * dpr, (m.e + hw) * dpr, (m.f + hh) * dpr);
@@ -46,8 +80,8 @@ export function draw(ctx, scene, cam, view, childrenOf) {
     if (x + r < -hw || x - r > hw || y + r < -hh || y - r > hh) return;
     const color = colorOf(g);
 
-    if (px < 2.2) {
-      if (px < 0.5) return;
+    if (px * dpr < 4) {
+      if (px * dpr < 1) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.globalAlpha = alpha * 0.75;
       ctx.fillStyle = color;
@@ -60,11 +94,11 @@ export function draw(ctx, scene, cam, view, childrenOf) {
     if (solid * alpha > 0.01) {
       setFrame(m);
       ctx.globalAlpha = solid * alpha;
-      if (px <= SPRITE_EM * 1.4) {
-        const box = (100 / SPRITE_EM) * sprite(g.ch, color).width;
-        ctx.drawImage(sprite(g.ch, color), -box / 2, -box / 2, box, box);
+      const tier = TIERS.find((em) => em >= px * dpr);
+      if (tier) {
+        ctx.drawImage(sprite(g.ch, color, g.script, tier), -100, -100, 200, 200);
       } else {
-        ctx.font = `700 100px ${FONT}`;
+        ctx.font = fontFor(100, g.script);
         ctx.fillStyle = color;
         ctx.fillText(g.ch, 0, 0);
       }
@@ -92,9 +126,19 @@ export function draw(ctx, scene, cam, view, childrenOf) {
   } else {
     const scale = Math.hypot(frame.a, frame.b);
     const overview = Math.min(1, (view.fit * 2.5) / scale);
+    const body = Math.min(1, (view.fit * 5) / scale);
+
+    // Shafts of light from above, fading as you go in.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = overview * overview;
+    ctx.drawImage(scene.shafts, 0, 0, ctx.canvas.width, ctx.canvas.height);
 
     // Nebula glow behind each rose.
     ctx.globalCompositeOperation = 'lighter';
+    setFrame(frame);
+    ctx.globalAlpha = overview;
+    const { box } = scene;
+    ctx.drawImage(scene.nebula, box.x, box.y, box.size, box.size);
     for (const halo of scene.halos) {
       setFrame(frame);
       const g = ctx.createRadialGradient(halo.x, halo.y, 0, halo.x, halo.y, halo.R * 1.5);
@@ -107,31 +151,27 @@ export function draw(ctx, scene, cam, view, childrenOf) {
     }
     ctx.globalCompositeOperation = 'source-over';
 
-    for (const group of scene.groups) {
+    const visible = scene.groups.filter((group) => {
       const [cx, cy] = apply(frame, group.cx, group.cy);
       const radius = group.radius * scale;
-      if (cx + radius < -hw || cx - radius > hw || cy + radius < -hh || cy - radius > hh) continue;
-
-      if (group.outline && overview > 0.02) {
+      return cx + radius >= -hw && cx - radius <= hw && cy + radius >= -hh && cy - radius <= hh;
+    });
+    if (body > 0.02) {
+      for (const group of visible) {
+        if (!group.outline) continue;
         setFrame(frame);
-        ctx.beginPath();
-        for (const [px, py] of group.outline) ctx.lineTo(px, py);
-        ctx.closePath();
-        const [ox, oy] = group.origin;
-        const shade = ctx.createRadialGradient(ox, oy, group.reach * 0.2, ox, oy, group.reach * 1.1);
-        shade.addColorStop(0, '#000000');
-        shade.addColorStop(1, group.color);
-        // Darken what lies behind, then tint.
-        ctx.globalAlpha = 0.62 * overview;
-        ctx.fillStyle = '#000';
-        ctx.fill();
-        ctx.globalAlpha = group.glow * overview;
-        ctx.fillStyle = shade;
-        ctx.fill();
+        petal(ctx, group, body);
       }
+    }
+    for (const group of visible) {
       for (const g of group.glyphs) glyph(g, frame, 1);
     }
+    const toScreen = (x, y) => {
+      const [sx, sy] = apply(frame, x, y);
+      return [sx + hw, sy + hh];
+    };
+    motes = { toScreen, scale, alpha: overview };
   }
   ctx.globalAlpha = 1;
-  return nearest;
+  return { nearest, motes };
 }

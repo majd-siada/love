@@ -1,4 +1,4 @@
-export const FONT = 'Georgia, "Iowan Old Style", "Times New Roman", serif';
+import { fontFor } from './fonts.js';
 
 /** Horizontal strips of ink, sampled along the middle of each band. */
 export function runsFromMask(mask, size, bands) {
@@ -38,11 +38,12 @@ export function createRasterizer() {
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const cache = new Map();
-  return (ch) => {
-    let runs = cache.get(ch);
+  return (ch, script = false) => {
+    const key = script ? '~' + ch : ch;
+    let runs = cache.get(key);
     if (runs) return runs;
     ctx.clearRect(0, 0, size, size);
-    ctx.font = `700 ${em}px ${FONT}`;
+    ctx.font = fontFor(em, script);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fff';
@@ -57,7 +58,7 @@ export function createRasterizer() {
       y: (r.y - size / 2) * unit,
       h: r.h * unit,
     }));
-    cache.set(ch, runs);
+    cache.set(key, runs);
     return runs;
   };
 }
