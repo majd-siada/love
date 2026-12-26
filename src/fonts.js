@@ -1,3 +1,3 @@
 export const SERIF = 'Baskerville, "Hoefler Text", "Palatino Linotype", Georgia, serif';
 
-export const fontFor = (px) => `italic 600 ${px}px ${SERIF}`;
+export const fontFor = (px) => `700 ${px}px ${SERIF}`;

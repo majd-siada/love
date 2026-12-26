@@ -1,16 +1,15 @@
-// Draws one frame: the still sky, the prepared picture, then crisp vector words.
+// Draws the sky and then the words. While the view is moving, the last sharp
+// frame is scaled into place; when it rests, every letter is set again.
 import { fontFor } from './fonts.js';
-import { createLayout } from './text.js';
-import { ART, slots, faces } from './scene.js';
-import { reveal } from './reveal.js';
+import { ART, buildBouquet } from './bouquet.js';
+import { typeset, finer } from './typeset.js';
 
-const CREAM = '#ffeede';
-const PETALS_FROM = 1.5; // zoom at which the petal compliments appear
-const HANDOVER = 5; // zoom at which the roses' first words give way to deeper ones
-const HERO_PX = 9; // a main compliment is set no smaller than this, if it fits
-const READABLE = 9; // nothing is drawn smaller than this, in pixels
+const UNIT = 32; // the font is set once at this size and scaled per line
+const THIN = 14; // pixels; below this, letters are drawn heavier
+const LEGIBLE = 8; // pixels; only lines this large count as having been seen
+const FINEST = 4.5; // pixels; finer lines appear once they reach this
 
-/** Stars, painted once per screen size. They never move. */
+/** Stars and two faint nebulae, painted once per screen size. */
 function paintSky(width, height) {
   const c = document.createElement('canvas');
   c.width = width;
@@ -21,7 +20,14 @@ function paintSky(width, height) {
   let seed = 7;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const unit = Math.max(width, height) / 1600;
-  for (let i = 0; i < 420; i++) {
+  for (const [x, y, hue] of [[0.1, 0.78, '#2a1450'], [0.9, 0.16, '#3a0f36']]) {
+    const cloud = g.createRadialGradient(x * width, y * height, 0, x * width, y * height, 260 * unit);
+    cloud.addColorStop(0, `${hue}66`);
+    cloud.addColorStop(1, `${hue}00`);
+    g.fillStyle = cloud;
+    g.fillRect(0, 0, width, height);
+  }
+  for (let i = 0; i < 520; i++) {
     g.globalAlpha = 0.1 + random() ** 2 * 0.65;
     g.fillStyle = ['#ffffff', '#ffc4d6', '#d9b6ff'][i % 3];
     g.beginPath();
@@ -31,108 +37,108 @@ function paintSky(width, height) {
   return c;
 }
 
-export function createRenderer(ctx, art, book, detail) {
+const layer = (width, height) => {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  return c;
+};
+
+export function createRenderer(ctx, book) {
   const ruler = document.createElement('canvas').getContext('2d');
-  ruler.font = fontFor(100);
+  ruler.font = fontFor(UNIT);
   const widths = new Map();
   const widthOf = (text) => {
     let w = widths.get(text);
-    // A little generous: small type renders slightly wider than it measures.
-    if (w === undefined) widths.set(text, (w = (ruler.measureText(text).width / 100) * 1.03));
+    if (w === undefined) widths.set(text, (w = ruler.measureText(text).width / UNIT));
     return w;
   };
+  const take = (theme, maxEm) => book.take(theme, maxEm, widthOf);
+  const lines = typeset(buildBouquet(), take, widthOf);
 
-  const places = slots();
-  const shapes = faces();
-  const layout = createLayout(shapes, widthOf, (shape, maxEm) => book.take(shape.theme, maxEm, widthOf));
   let sky = null;
-  let placed = false;
+  let snap = null; // the last sharp frame, words only
+  let taken = null; // the camera it was taken from
+  let whole = null; // the entire bouquet, for when the view outruns the snapshot
+  let density = 0;
 
-  /** Give every fixed place its line, once. */
-  function place(fit) {
-    for (const slot of places) {
-      // Shorter lines can be set larger, so look for one at full size first.
-      const floor = slot.hero ? Math.min(slot.size, HERO_PX / fit) : slot.size * 0.72;
-      const full = slot.size;
-      // A smaller line never seen beats a larger one seen before.
-      search: for (const fresh of [true, false]) {
-        for (const step of [1, 0.86, 0.74, 0.6]) {
-          const size = Math.max(floor, full * step);
-          const text = book.take(slot.theme, slot.width / size, widthOf, { pin: true, fresh });
-          if (!text) continue;
-          slot.text = text;
-          slot.size = size;
-          break search;
-        }
+  /** Set `list` and whatever lies beneath it, for a camera given in device pixels. */
+  function write(g, list, k, ox, oy, width, height, record) {
+    let count = 0;
+    for (const line of list) {
+      const px = line.size * k;
+      const x = ox + line.x * k, y = oy + line.y * k;
+      const half = (line.em * px) / 2;
+      if (x + half < 0 || x - half > width || y + px < 0 || y - px > height) continue;
+      const s = px / UNIT;
+      g.setTransform(s, 0, 0, s, x, y);
+      g.fillStyle = line.color;
+      g.fillText(line.text, 0, 0);
+      // Small letters are set twice, a fraction apart, so petals keep their
+      // colour from afar. (Outlining them costs many times more.)
+      if (px < THIN) {
+        g.setTransform(s, 0, 0, s, x + 0.45, y + 0.2);
+        g.fillText(line.text, 0, 0);
       }
+      count++;
+      if (!record) continue;
+      if (px >= LEGIBLE) book.shown(line.text);
+      if (px * 0.14 >= FINEST) count += write(g, finer(line, take, widthOf), k, ox, oy, width, height, record);
     }
-    placed = true;
+    return count;
   }
 
-  return function render(cam, view) {
-    const { width, height, dpr, fit } = view;
+  function prepare(g) {
+    g.font = fontFor(UNIT);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+        return g;
+  }
+
+  function resize(W, H, view) {
+    sky = paintSky(W, H);
+    snap = layer(W, H);
+    taken = null;
+    // Large enough to stay crisp a little way in, small enough for a phone.
+    const wanted = Math.min(3, view.fit * view.dpr * 1.6);
+    if (wanted > density) {
+      density = wanted;
+      whole = layer(Math.ceil(ART.width * density), Math.ceil(ART.height * density));
+      write(prepare(whole.getContext('2d')), lines, density, 0, 0, whole.width, whole.height, false);
+    }
+  }
+
+  return function render(cam, view, moving) {
     const W = ctx.canvas.width, H = ctx.canvas.height;
-    if (!sky || sky.width !== W || sky.height !== H) sky = paintSky(W, H);
-    if (!placed) place(fit);
-
-    const hw = width / 2, hh = height / 2;
-    const seen = [cam.x - hw / cam.k, cam.y - hh / cam.k, cam.x + hw / cam.k, cam.y + hh / cam.k];
-    const zoom = cam.k / fit;
-
+    if (!sky || sky.width !== W || sky.height !== H) resize(W, H, view);
+    const k = cam.k * view.dpr;
+    const ox = W / 2 - cam.x * k, oy = H / 2 - cam.y * k;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = 1;
     ctx.drawImage(sky, 0, 0);
-    const k = cam.k * dpr;
-    ctx.setTransform(k, 0, 0, k, W / 2 - cam.x * k, H / 2 - cam.y * k);
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(art, 0, 0, ART.width, ART.height);
-    detail.draw(ctx, seen, k);
 
-    // Words are placed in screen pixels, so they are vector-sharp at any depth.
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#2a0010';
-    ctx.fillStyle = CREAM;
-    let count = 0;
-
-    const write = (line, alpha, px) => {
-      const x = hw + (line.x - cam.x) * cam.k, y = hh + (line.y - cam.y) * cam.k;
-      // A dark edge keeps cream letters clear even over a lit petal.
-      ctx.globalAlpha = alpha * 0.6;
-      ctx.lineWidth = Math.min(5, px * 0.2);
-      ctx.strokeText(line.text, x, y);
-      ctx.globalAlpha = alpha;
-      ctx.fillText(line.text, x, y);
-      book.shown(line.text);
-      count++;
-    };
-
-    const base = 24 / (fit * HANDOVER);
-    const depth = Math.log2(zoom / (HANDOVER / 2));
-    const level = Math.max(0, Math.floor(depth + 1e-9));
-    const { coarse, fine } = reveal(Math.max(0, depth - level));
-
-    for (const [at, alpha] of [[level, coarse], [level + 1, fine]]) {
-      if (alpha <= 0.01) continue;
-      if (at === 0) {
-        for (const slot of places) {
-          if (!slot.text || (!slot.hero && zoom < PETALS_FROM)) continue;
-          const px = slot.size * cam.k;
-          if (!slot.hero && px < READABLE) continue;
-          const reach = slot.width / 2;
-          if (slot.x + reach < seen[0] || slot.x - reach > seen[2] || slot.y + slot.size < seen[1] || slot.y - slot.size > seen[3]) continue;
-          ctx.font = fontFor(px);
-          write(slot, alpha, px);
+    if (moving && taken) {
+      // Where the snapshot's picture falls under this camera.
+      const r = k / taken.k;
+      // Far from where it was taken it blurs; redraw then, but only when close
+      // enough in that there are few lines to set.
+      if ((r < 2.2 && r > 0.45) || k < density * 2.5) {
+        const x = ox - taken.ox * r, y = oy - taken.oy * r;
+        ctx.drawImage(whole, ox, oy, (whole.width / density) * k, (whole.height / density) * k);
+        // Cover that with the sharper frame where there is one, never both.
+        if (r > 0.45) {
+          ctx.drawImage(sky, x, y, W * r, H * r, x, y, W * r, H * r);
+          ctx.drawImage(snap, x, y, W * r, H * r);
         }
-      } else {
-        const size = base / 2 ** at;
-        ctx.font = fontFor(size * cam.k);
-        layout(at, base, seen, (line) => write(line, alpha, size * cam.k));
+        return { drawn: 0, total: lines.length, sharp: false };
       }
     }
-    ctx.globalAlpha = 1;
-    return { lines: count, level, places };
+
+    const g = snap.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const drawn = write(prepare(g), lines, k, ox, oy, W, H, true);
+    taken = { k, ox, oy };
+    ctx.drawImage(snap, 0, 0);
+    return { drawn, total: lines.length, sharp: true };
   };
 }

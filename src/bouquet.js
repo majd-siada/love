@@ -1,0 +1,167 @@
+// The bouquet as outlines, listed back to front. Nothing here is ever drawn:
+// words are set inside these shapes, and the words are the picture.
+import { boxOf } from './shapes.js';
+
+export const ART = { width: 1672, height: 941, roses: 1180 };
+
+// Colours run from the lit lip of a petal to the shadow at its base.
+const TONES = {
+  romance: ['#ffb9c4', '#f02c55', '#900c2a'],
+  desire: ['#ff8fa3', '#cc143c', '#74061f'],
+  adoration: ['#ffc6de', '#f0609a', '#962a62'],
+  eternal: ['#fff2f8', '#f7a8d8', '#9c4f98'],
+  passion: ['#ff9ca8', '#e81e40', '#82081f'],
+  sensuality: ['#ffd3dc', '#ff7894', '#a82c52'],
+  devotion: ['#ffa8bc', '#e62a5a', '#880a30'],
+  leaf: ['#d9f2c4', '#86bd7e', '#4f7f55'],
+  paper: ['#c9a2e8', '#8f62b4', '#634285'],
+  gold: ['#fff6d6', '#ffd27a', '#d09a48'],
+  satin: ['#ffc2cf', '#f02a58', '#a40f36'],
+  breath: ['#ffffff', '#fff0f6', '#eccbdc'],
+};
+
+export const ROSES = [
+  { theme: 'passion', at: [603, 78, 56, 48], turn: 25 },
+  { theme: 'devotion', at: [1392, 192, 60, 54], turn: -30 },
+  { theme: 'desire', at: [820, 122, 158, 108], turn: 8 },
+  { theme: 'adoration', at: [497, 226, 150, 122], turn: -16 },
+  { theme: 'eternal', at: [1160, 222, 160, 130], turn: 18 },
+  { theme: 'passion', at: [368, 440, 134, 120], turn: -26 },
+  { theme: 'passion', at: [1312, 420, 142, 122], turn: 22 },
+  { theme: 'romance', at: [842, 350, 205, 180], turn: 0 },
+  { theme: 'sensuality', at: [594, 560, 156, 132], turn: -10 },
+  { theme: 'devotion', at: [1086, 562, 170, 138], turn: 12 },
+];
+
+// Petals from back to front: [from°, to°, outer edge, depth, shift x, shift y].
+// 90° points down. The shifts lean the heart off centre, as a real rose does.
+const PETALS = [
+  [192, 348, 1.06, 0.6, 0, 0.03], [118, 244, 1.02, 0.58, -0.03, 0], [296, 422, 1.02, 0.58, 0.03, 0],
+  [172, 296, 0.82, 0.44, -0.05, -0.02], [256, 390, 0.78, 0.44, 0.07, 0],
+  [80, 292, 0.6, 0.3, -0.03, -0.1], [196, 400, 0.49, 0.25, 0.06, -0.16],
+  [-10, 210, 0.38, 0.2, 0, -0.12], [146, 404, 0.27, 0.15, -0.03, -0.17],
+  [-34, 116, 0.66, 0.34, 0.07, -0.07], [66, 218, 0.72, 0.36, -0.06, -0.04],
+  [106, 232, 0.97, 0.42, 0, -0.02], [-52, 74, 0.97, 0.42, 0, -0.02], [16, 164, 1.07, 0.56, 0, 0],
+];
+
+const RAD = Math.PI / 180;
+
+function shape(theme, tone, size, points) {
+  return { theme, tones: TONES[tone], size, points, box: boxOf(points) };
+}
+
+/** A crescent with a gently ruffled outer lip. */
+function petal([x, y, rx, ry], [from, to, outer, depth, sx, sy], turn) {
+  const cx = x + sx * rx, cy = y + sy * ry;
+  const edge = (t, r) => {
+    const a = (from + turn + (to - from) * t) * RAD;
+    return [cx + Math.cos(a) * rx * r, cy + Math.sin(a) * ry * r];
+  };
+  const out = [];
+  for (let i = 0; i <= 28; i++) out.push(edge(i / 28, outer * (1 + 0.06 * Math.sin((i / 28) * 9.42 + from) * Math.sin((i / 28) * Math.PI) - 0.07 * ((2 * i) / 28 - 1) ** 4)));
+  for (let i = 27; i > 0; i--) out.push(edge(i / 28, outer - depth * Math.sin((i / 28) * Math.PI) ** 0.55));
+  return out;
+}
+
+function rose({ theme, at, turn }) {
+  const scale = Math.min(1, at[2] / 150);
+  const parts = PETALS.map((p) => shape(theme, theme,
+    Math.max(1.6, Math.min(4.6, p[3] * at[3] / 13) * Math.max(0.6, scale)), petal(at, p, turn)));
+  // The bud at the very heart sits above the petals behind it, under the cups.
+  parts.splice(9, 0, shape(theme, theme, Math.max(1.4, 2.4 * scale),
+    Array.from({ length: 20 }, (_, i) =>
+      [at[0] + Math.cos(i * 0.314) * at[2] * 0.11, at[1] + at[3] * (Math.sin(i * 0.314) * 0.11 - 0.16)])));
+  return parts;
+}
+
+/** An almond from base to tip, split along its midrib. */
+function leaf([ax, ay], [bx, by], theme) {
+  const dx = bx - ax, dy = by - ay;
+  const half = (side) => {
+    const at = (t, w) => [ax + dx * t - dy * w, ay + dy * t + dx * w];
+    const out = [];
+    for (let i = 0; i <= 16; i++) out.push(at(i / 16, side * 0.25 * Math.sin((i / 16) * Math.PI) ** 0.8));
+    for (let i = 16; i >= 0; i--) out.push(at(i / 16, side * 0.012));
+    return shape(theme, 'leaf', 3.4, out);
+  };
+  return [half(1), half(-1)];
+}
+
+/** A band of even thickness along a path. */
+function band(path, thick, theme, tone, size) {
+  const side = (s) => path.map(([x, y], i) => {
+    const [ax, ay] = path[Math.max(0, i - 1)], [bx, by] = path[Math.min(path.length - 1, i + 1)];
+    const long = Math.hypot(bx - ax, by - ay) || 1;
+    return [x - ((by - ay) / long) * s, y + ((bx - ax) / long) * s];
+  });
+  return shape(theme, tone, size, [...side(thick / 2), ...side(-thick / 2).reverse()]);
+}
+
+const smooth = ([a, b, c, d], steps = 20) => Array.from({ length: steps + 1 }, (_, i) => {
+  const t = i / steps, u = 1 - t;
+  return [0, 1].map((k) => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * d[k]);
+});
+
+/** Baby's breath: a loose cloud of tiny blossoms. */
+function breath([x, y], seed) {
+  let n = seed * 7919 + 1;
+  const random = () => (n = (n * 16807) % 2147483647) / 2147483647;
+  return Array.from({ length: 9 }, () => {
+    const cx = x + (random() - 0.5) * 92, cy = y + (random() - 0.5) * 70, r = 6 + random() * 5;
+    return shape('adoration', 'breath', 1.5,
+      Array.from({ length: 10 }, (_, i) => [cx + Math.cos(i * 0.628) * r, cy + Math.sin(i * 0.628) * r]));
+  });
+}
+
+export function buildBouquet() {
+  const out = [];
+  const sheet = (points, theme = 'eternal', size = 4.4) => out.push(shape(theme, 'paper', size, points));
+  const edge = (path) => out.push(band(path, 9, 'eternal', 'gold', 3));
+
+  sheet([[150, 318], [330, 396], [470, 300], [840, 420], [1210, 300], [1360, 440], [1548, 368],
+    [1420, 560], [1180, 690], [900, 752], [780, 752], [510, 680], [290, 540]]);
+
+  [[[330, 250], [196, 168]], [[1350, 130], [1438, 42]], [[700, 90], [612, 22]], [[1000, 66], [1070, 8]],
+    [[320, 330], [170, 280]], [[1400, 310], [1532, 250]], [[330, 560], [178, 590]], [[1360, 540], [1512, 566]],
+    [[470, 640], [320, 706]], [[1220, 650], [1372, 706]],
+  ].forEach(([base, tip], i) => out.push(...leaf(base, tip, i % 2 ? 'adoration' : 'devotion')));
+
+  for (const { at: [x, y] } of ROSES) {
+    out.push(band(smooth([[x, y + 30], [x * 0.75 + 210, 520], [840 + (x - 840) * 0.1, 640], [840, 735]]), 9, 'devotion', 'leaf', 2.6));
+  }
+  [[668, 104], [1010, 92], [310, 300], [1372, 306], [690, 222], [1010, 214], [470, 376], [1205, 380],
+    [850, 590], [800, 660], [920, 640]].forEach((at, i) => out.push(...breath(at, i + 3)));
+
+  for (const r of ROSES) out.push(...rose(r));
+
+  // The front folds of paper, gathering the flowers, edged in gold.
+  sheet([[196, 392], [330, 520], [480, 620], [650, 660], [800, 724], [770, 760], [610, 740], [420, 660], [290, 540]], 'desire');
+  sheet([[1500, 430], [1370, 546], [1210, 640], [1030, 670], [882, 724], [914, 762], [1070, 752], [1270, 660], [1400, 560]], 'eternal');
+  edge(smooth([[150, 318], [250, 520], [480, 730], [786, 768]], 30));
+  edge(smooth([[1548, 368], [1440, 560], [1200, 750], [896, 770]], 30));
+
+  for (const x of [-66, -26, 14, 54]) {
+    out.push(band(smooth([[840 + x * 0.4, 780], [840 + x, 830], [840 + x * 1.6, 880], [840 + x * 2.1, 934]]), 11, 'devotion', 'leaf', 2.8));
+  }
+
+  const ribbon = (points, size = 3.6) => out.push(shape('passion', 'satin', size, points));
+  const loop = (s) => [...smooth([[840, 728], [840 + s * 100, 640], [840 + s * 262, 650], [840 + s * 272, 732]]),
+    ...smooth([[840 + s * 272, 732], [840 + s * 282, 826], [840 + s * 118, 826], [840, 772]])];
+  ribbon(loop(-1));
+  ribbon(loop(1));
+  for (const s of [-1, 1]) {
+    ribbon([...smooth([[840 + s * 8, 770], [840 + s * 80, 800], [840 + s * 130, 860], [840 + s * 214, 912]]),
+      [840 + s * 166, 908], [840 + s * 152, 938], ...smooth([[840 + s * 110, 896], [840 + s * 70, 850], [840 + s * 36, 812], [840 - s * 4, 778]])]);
+  }
+  ribbon([[800, 722], [880, 722], [872, 780], [808, 780]], 3);
+
+  // The infinity clasp, two golden rings that meet.
+  for (const s of [-1, 1]) {
+    const ring = Array.from({ length: 33 }, (_, i) => {
+      const a = (i / 32) * 6.2832;
+      return [840 + s * 26 - s * Math.cos(a) * 26, 750 + Math.sin(a) * 17];
+    });
+    out.push(band(ring, 8, 'eternal', 'gold', 1.8));
+  }
+  return out;
+}

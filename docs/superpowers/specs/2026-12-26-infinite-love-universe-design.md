@@ -86,3 +86,14 @@ the master, then per-rose close-ups. `src/detail.js` fetches only those on
 screen once the view is dense enough, and keeps a bounded number.
 `scripts/slice-art.mjs` produces them; see `docs/art-prompts.md`. World
 coordinates stay 1672×941.
+
+## Revision: the words are the flowers
+
+Supersedes every earlier rendering section. No picture is displayed;
+`docs/reference/composition.webp` only guided the layout.
+
+- `src/bouquet.js`: petals, leaves, stems, paper and bow as outlines, never drawn.
+- `src/typeset.js`: whole horizontal phrases fitted to each outline's rows,
+  coloured by depth below the petal's lip; finer rows sit beneath each line.
+- `src/render.js`: scales the last sharp frame while moving, resets all text at rest.
+- Phrases repeat: the picture needs about 3,700 lines and the library has 913.

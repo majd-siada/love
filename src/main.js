@@ -1,9 +1,7 @@
 import { createCamera, zoomAt, pan, settle } from './camera.js';
 import { fontFor } from './fonts.js';
 import { backingRatio } from './quality.js';
-import { ART, PAINTED } from './scene.js';
-import { loadArtwork, loadLayer } from './artwork.js';
-import { createDetail } from './detail.js';
+import { ART } from './bouquet.js';
 import { createPhraseBook } from './phrasebook.js';
 import { createRenderer } from './render.js';
 import { attachInput } from './input.js';
@@ -19,10 +17,8 @@ const json = async (path) => {
   return response.json();
 };
 
-// The picture, the fonts and a first helping of lines, before anything shows.
-const picture = await json('data/art.json');
-const [art, manifest] = await Promise.all([
-  loadArtwork(picture.base, ART, PAINTED),
+// The fonts and the whole library, before the first word is set.
+const [manifest] = await Promise.all([
   json('data/phrases/index.json'),
   document.fonts.load(fontFor(40)),
 ]);
@@ -31,15 +27,8 @@ const book = createPhraseBook({
   load: async (file) => (await json(`data/phrases/${file}`)).phrases,
   store: localStorage,
 });
-await book.ready();
-const detail = createDetail({
-  layers: picture.layers,
-  // Each piece can be 16 MB once decoded, so phones keep fewer.
-  limit: matchMedia('(pointer: coarse)').matches ? 4 : 10,
-  load: (layer) => loadLayer(layer, ART),
-  onReady: () => schedule(),
-});
-const render = createRenderer(ctx, art, book, detail);
+await book.ready(Infinity);
+const render = createRenderer(ctx, book);
 const home = { x: ART.width / 2, y: ART.height / 2 };
 addEventListener('pagehide', book.save);
 let saving = 0;
@@ -76,12 +65,17 @@ function frame() {
     zoomAt(cam, wanted.x, wanted.y, Math.exp(step));
   }
   hold();
-  draw();
+  draw(true);
   if (wanted.zoom) schedule();
 }
 
-function draw() {
-  last = render(cam, view);
+let resting = 0;
+
+function draw(moving = false) {
+  last = render(cam, view, moving);
+  clearTimeout(resting);
+  // Once the hand is still, set every letter afresh.
+  if (!last.sharp) resting = setTimeout(() => { last = render(cam, view, false); }, 110);
   clearTimeout(saving);
   saving = setTimeout(book.save, 600);
 }

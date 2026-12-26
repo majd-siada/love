@@ -27,13 +27,13 @@ export function createPhraseBook({ manifest, load, store, random = Math.random }
   const unheard = (t) => t.lines.filter((line) => !used.has(line) && !seen.has(line)).length;
 
   /** Open collections until the theme has enough new things to say. */
-  async function stock(theme) {
+  async function stock(theme, enough) {
     const t = themes[theme];
     do {
       const before = t.lines.length;
       await more(theme);
       if (t.lines.length === before) return;
-    } while (t.files.length && unheard(t) < LOW);
+    } while (t.files.length && unheard(t) < enough);
   }
 
   function more(theme) {
@@ -91,7 +91,7 @@ export function createPhraseBook({ manifest, load, store, random = Math.random }
 
   return {
     take, shown, save,
-    ready: () => Promise.all(Object.keys(themes).map(stock)),
+    ready: (enough = LOW) => Promise.all(Object.keys(themes).map((theme) => stock(theme, enough))),
     get size() { return Object.values(themes).reduce((n, t) => n + t.lines.length, 0); },
   };
 }
