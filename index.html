@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Infinite Love Universe</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; }
+    canvas.dragging { cursor: grabbing; }
+    #hint {
+      position: fixed; left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom));
+      text-align: center; pointer-events: none; color: #c99aae;
+      font: italic 14px Georgia, serif; letter-spacing: .12em;
+      transition: opacity 1.2s;
+    }
+    #hint.gone { opacity: 0; }
+  </style>
+</head>
+<body>
+  <canvas id="universe" role="img" tabindex="0"
+    aria-label="A bouquet of five roses made of love poetry: Passion, Desire, Admiration, Devotion and Eternal Love. Plus and minus zoom, arrows move, zero returns."></canvas>
+  <div id="hint">scroll or pinch to fall into the words</div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
