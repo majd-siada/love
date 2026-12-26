@@ -1,249 +1,194 @@
-// Lays the poetry out as roses, stems and leaves.
-import { THEMES, mix, picker } from './verses.js';
+// The bouquet itself: petals, leaves, stems, wrapping and ribbon, as outlines
+// listed back to front. Words are set inside them by text.js.
+import { bezierPath, boxOf } from './shapes.js';
+import { THEMES, mix } from './verses.js';
 
-const TAU = Math.PI * 2;
+const RAD = Math.PI / 180;
 
-// Each rose has its own character: how open it is, how pointed its petals,
-// how far they swirl.
-// Roses never touch: their circles (and names) keep clear air between them.
 const ROSES = [
-  { theme: 'eternal', label: -1.571, x: 0, y: -335, R: 150, petals: 6, point: 0.8, swirl: 0.55, squash: 0.95, tilt: 0.02, seed: 11 },
-  { theme: 'passion', label: -2.2, x: -305, y: -135, R: 152, petals: 5, point: 0.1, swirl: 0.95, squash: 0.96, tilt: -0.3, seed: 23 },
-  { theme: 'devotion', label: -0.94, x: 305, y: -135, R: 150, petals: 5, point: 0, swirl: 0.3, squash: 0.92, tilt: 0.3, seed: 37 },
-  { theme: 'desire', label: 2.45, x: -162, y: 170, R: 140, petals: 4, point: 0.3, swirl: 1.3, squash: 0.91, tilt: -0.14, seed: 41 },
-  { theme: 'admiration', label: 0.7, x: 162, y: 170, R: 142, petals: 6, point: 1, swirl: 0.2, squash: 0.93, tilt: 0.18, seed: 53 },
+  // back row first
+  { theme: 'devotion', x: -262, y: -398, R: 92, tilt: -0.28, seed: 61 },
+  { theme: 'passion', x: 266, y: -392, R: 96, tilt: 0.3, seed: 67 },
+  { theme: 'eternal', x: 4, y: -346, R: 208, tilt: 0.03, seed: 11, name: true },
+  { theme: 'admiration', x: -420, y: 62, R: 84, tilt: -0.42, seed: 71 },
+  { theme: 'eternal', x: 422, y: 54, R: 88, tilt: 0.42, seed: 73 },
+  { theme: 'passion', x: -248, y: -122, R: 212, tilt: -0.16, seed: 23, name: true },
+  { theme: 'devotion', x: 250, y: -126, R: 208, tilt: 0.16, seed: 37, name: true },
+  { theme: 'desire', x: -156, y: 186, R: 200, tilt: -0.08, seed: 41, name: true },
+  { theme: 'admiration', x: 170, y: 184, R: 198, tilt: 0.1, seed: 53, name: true },
 ];
 
-const SEPARATOR = ' · ';
-const TRACKING = 0.05; // extra air between letters, in ems
-let lines = 0;
-const CHAMPAGNE = '#f3dcb4';
-
-/**
- * Set whole phrases along a curve given as a list of points.
- * `style` is {theme, seed, color, script?, next(maxWidth, widthOf)}.
- */
-export function write(glyphs, points, size, style, measure) {
-  const { theme, seed, color, script = false, next } = style;
-  // Run the curve left to right so nothing arrives upside down.
-  if (points[points.length - 1][0] < points[0][0]) points = points.slice().reverse();
-  const lengths = [0];
-  for (let i = 1; i < points.length; i++) {
-    lengths.push(lengths[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
-  }
-  const total = lengths[lengths.length - 1];
-  const ems = (text) => [...text].reduce((w, ch) => w + measure(ch, script) + (script ? 0 : TRACKING), 0);
-
-  let text = '';
-  for (;;) {
-    const lead = text ? text + SEPARATOR : '';
-    const phrase = next(total / size - ems(lead), ems);
-    if (!phrase) break;
-    text = lead + phrase;
-  }
-  // Nothing fits: make the type smaller rather than cut a phrase.
-  for (let room = (total / size) * 1.25; !text && total > 0; room *= 1.25) text = next(room, ems);
-  if (!text) return;
-
-  const s = Math.min(size * 1.12, total / ems(text));
-  const chars = [...text];
-  const tracking = Math.min(s * 0.12, (total - ems(text) * s) / Math.max(1, chars.length - 1));
-  let d = (total - ems(text) * s - tracking * (chars.length - 1)) / 2;
-  let i = 1;
-  const line = ++lines;
-  for (const ch of chars) {
-    const w = (measure(ch, script) + (script ? 0 : TRACKING)) * s;
-    const mid = d + w / 2;
-    d += w + tracking;
-    while (i < points.length - 1 && lengths[i] < mid) i++;
-    if (ch === ' ') continue;
-    const t = (mid - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1);
-    const [ax, ay] = points[i - 1], [bx, by] = points[i];
-    glyphs.push({
-      ch, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, s, r: Math.atan2(by - ay, bx - ax),
-      theme, seed: mix(seed, glyphs.length), color, script, line,
-    });
-  }
-}
-
-/** A phrase source that sets exactly the given words, once. */
-const once = (words) => {
-  let left = words;
-  return () => {
-    const out = left;
-    left = null;
-    return out;
-  };
+// Petal body: shadowed at the base, glowing toward the lip.
+const HUES = {
+  passion: ['#120003', '#4a0512', '#8c1028', '#ff6f86'],
+  desire: ['#120010', '#420728', '#84154c', '#ff7cb8'],
+  admiration: ['#17040c', '#4c1428', '#8e3350', '#ffc9d6'],
+  devotion: ['#0e0004', '#380713', '#6e1023', '#f2808f'],
+  eternal: ['#0b041a', '#27104a', '#4b2482', '#cdaaff'],
 };
 
-const curve = (fn, steps = 60) => Array.from({ length: steps + 1 }, (_, i) => fn(i / steps));
-
-function group(glyphs, extra) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const g of glyphs) {
-    x0 = Math.min(x0, g.x - g.s); x1 = Math.max(x1, g.x + g.s);
-    y0 = Math.min(y0, g.y - g.s); y1 = Math.max(y1, g.y + g.s);
-  }
-  return { glyphs, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, radius: Math.hypot(x1 - x0, y1 - y0) / 2, ...extra };
+function shape(kind, theme, seed, points, extra) {
+  return { kind, theme, seed, points, box: boxOf(points), color: THEMES[theme].colors[seed % 3], ...extra };
 }
 
-function rose(spec, measure, voice) {
-  const { colors, petal: palette, name } = THEMES[spec.theme];
-  const next = voice(spec.theme);
-  const say = (seed, color) => ({ theme: spec.theme, seed, color, next });
-  const ct = Math.cos(spec.tilt), st = Math.sin(spec.tilt);
-  const place = (radius, angle) => {
-    const u = Math.cos(angle) * radius, v = Math.sin(angle) * radius * spec.squash;
-    return [spec.x + u * ct - v * st, spec.y + u * st + v * ct];
+function rose({ theme, x, y, R, tilt, seed }) {
+  const [deep, mid, lit, rim] = HUES[theme];
+  const out = [];
+  let n = 0;
+  const wobble = (i, spread) => (mix(seed, i) / 4294967296 - 0.5) * spread;
+  const ct = Math.cos(tilt), st = Math.sin(tilt);
+  const place = ([u, v]) => [x + (u * ct - v * st) * R, y + (u * st + v * ct) * R];
+  const add = (local, lip, from, to, stops) => {
+    const points = local.map(place);
+    const id = mix(seed, 100 + n++);
+    out.push(shape('petal', theme, id, points, {
+      stops, from: place(from), to: place(to), rim: points.slice(lip[0], lip[1]), rimColor: rim, R,
+    }));
   };
-  const groups = [];
 
-  // Concentric scalloped rings. Each ring keeps a full line of clear space from
-  // the next, and petals in one ring are separated by a gap, so no two lines of
-  // text can ever cross.
-  let radius = spec.R * 0.93;
-  for (let ring = 0; radius > spec.R * 0.36; ring++) {
-    const size = spec.R * (0.046 + 0.026 * (radius / spec.R));
-    // Fewer, longer petals toward the heart, so fuller phrases still fit.
-    const count = Math.max(2, spec.petals - ring);
-    const gap = (size * 2.2) / radius;
-    const span = TAU / count - gap;
-    for (let p = 0; p < count; p++) {
-      const seed = mix(spec.seed, ring * 16 + p);
-      const centre = (p / count) * TAU + ring * spec.swirl;
-      const edge = (t) => radius - size * 0.55 * (1 - Math.sqrt(Math.max(0, 1 - t * t)))
-        + size * 0.18 * spec.point * (1 - Math.abs(t)) ** 3;
-      const arc = (out, widen = 0) => curve((i) => {
-        const t = i * 2 - 1;
-        return place(edge(t) + out, centre + t * (span / 2 + widen));
-      });
-      const glyphs = [];
-      const color = ring === 0 && p % 2 === 0 ? CHAMPAGNE : colors[(p + ring) % colors.length];
-      write(glyphs, arc(0), size, say(seed, color), measure);
-      // The petal's body sits behind the words; its lit lip runs in the clear
-      // channel just outside them.
-      const rim = arc(size * 0.86, gap * 0.3);
-      const outline = [...rim, ...arc(-size * 1.3, -span * 0.1).reverse()];
-      groups.push(group(glyphs, { outline, rim, palette, ring, origin: [spec.x, spec.y], reach: radius + size }));
-    }
-    radius -= (size * 2.05) / spec.squash;
-  }
+  /** A cupped petal opening away from the heart at `angle`. */
+  const petal = (angle, length, width, stops) => {
+    const a = (angle + wobble(n + 1, 14)) * RAD;
+    const l = length * (1 + wobble(n + 9, 0.12)), w = width * (1 + wobble(n + 17, 0.14));
+    const c = Math.cos(a), s = Math.sin(a);
+    const at = ([u, v]) => [(c * u * l - s * v * w), (s * u * l + c * v * w) * 0.86];
+    const local = bezierPath([
+      [0.02, 0.1], [0.3, 0.52], [0.72, 0.68], [0.92, 0.42],
+      [1.06, 0.22], [1.04, 0.1], [0.97, 0.01],
+      [1.07, -0.1], [1.05, -0.3], [0.9, -0.45],
+      [0.68, -0.66], [0.3, -0.5], [0.02, -0.1],
+    ].map(at), 9);
+    add(local, [7, 31], [0, 0], at([1, 0]), stops);
+  };
 
-  const heart = [];
-  write(heart, curve((t) => place(spec.R * (0.07 + 0.19 * t), t * TAU * 2.1 + spec.swirl * 4), 160),
-    spec.R * 0.042, say(spec.seed, colors[2]), measure);
-  groups.push(group(heart));
+  /** A petal given directly, for the bowl and the furled heart. */
+  const curl = (path, from, to, stops) => add(bezierPath(path, 12), [0, 25], from, to, stops);
 
-  // Its name, handwritten in the open sky beside it.
-  const signature = [];
-  const sweep = curve((t) => place(spec.R * 1.17, spec.label + (t - 0.5) * 1.1 * (Math.sin(spec.label) > 0 ? -1 : 1)));
-  write(signature, sweep, spec.R * 0.18,
-    { theme: spec.theme, seed: spec.seed + 5, color: CHAMPAGNE, script: true, next: once(name) }, measure);
-  groups.push(group(signature));
-  return groups;
+  for (const angle of [-136, -44]) petal(angle, 1.04, 1.18, [deep, mid, lit]);
+  for (const angle of [172, 8]) petal(angle, 1.02, 1.0, [deep, mid, lit]);
+  for (const angle of [122, 58]) petal(angle, 0.96, 0.98, [deep, mid, lit]);
+  petal(-90, 0.68, 1.0, [deep, mid, lit]);
+
+  // the furled heart
+  curl([[-0.44, 0.02], [-0.5, -0.42], [0.44, -0.46], [0.46, 0], [0.28, -0.2], [-0.24, -0.22], [-0.44, 0.02]],
+    [0, 0.1], [0, -0.4], [deep, mid, lit]);
+  curl([[-0.22, -0.02], [-0.18, -0.24], [0.18, -0.24], [0.22, 0], [0.12, 0.14], [-0.12, 0.14], [-0.22, -0.02]],
+    [0, 0.1], [0, -0.2], [deep, mid, lit]);
+
+  // the bowl wrapping the front
+  curl([[-0.72, -0.14], [-0.4, 0.12], [-0.06, -0.02], [0.3, 0.08], [0.46, 0.34], [0.26, 0.62], [-0.06, 0.72],
+    [-0.46, 0.68], [-0.76, 0.34], [-0.72, -0.14]], [0, 0.75], [0, 0.0], [deep, mid, lit]);
+  curl([[0.74, -0.18], [0.52, 0.18], [0.16, 0.08], [-0.12, 0.26], [-0.26, 0.42], [-0.16, 0.7], [0.08, 0.76],
+    [0.48, 0.74], [0.8, 0.34], [0.74, -0.18]], [0, 0.78], [0.1, 0.1], [deep, mid, lit]);
+  curl([[-0.66, 0.54], [-0.3, 0.46], [0.3, 0.5], [0.66, 0.46], [0.52, 0.88], [0.22, 1], [0, 1],
+    [-0.26, 1], [-0.54, 0.86], [-0.66, 0.54]], [0, 1], [0, 0.45], [deep, mid, lit]);
+  return out;
 }
 
-const bezier = (a, b, c, d) => curve((t) => {
-  const u = 1 - t;
-  return [0, 1].map((i) => u * u * u * a[i] + 3 * u * u * t * b[i] + 3 * u * t * t * c[i] + t * t * t * d[i]);
-});
+function leaf(base, tip, seed, theme) {
+  const dx = tip[0] - base[0], dy = tip[1] - base[1];
+  const at = (t, w) => [base[0] + dx * t - dy * w, base[1] + dy * t + dx * w];
+  const points = bezierPath([
+    at(0, 0), at(0.18, 0.34), at(0.66, 0.3), at(1, 0),
+    at(0.66, -0.3), at(0.18, -0.34), at(0, 0),
+  ], 16);
+  return shape('leaf', theme, seed, points, {
+    stops: ['#020a07', '#0c2419', '#1c4531'], from: base, to: tip,
+    rim: [at(0, 0), at(0.3, 0.015), at(0.62, -0.01), at(0.92, 0)], rimColor: '#6fae8c', R: 110,
+    color: ['#a9d9bd', '#c4e3c9', '#b9c9ec'][seed % 3],
+  });
+}
 
-// Stems stop short of the ribbon and fan out again below it, so they never cross.
-const STEMS = {
-  passion: [[-305, 40], [-420, 262], [-250, 410], [-52, 446]],
-  desire: [[-162, 328], [-150, 385], [-55, 392], [-26, 446]],
-  eternal: [[0, -170], [0, 30], [0, 250], [0, 446]],
-  admiration: [[162, 330], [150, 387], [55, 394], [26, 446]],
-  devotion: [[305, 40], [420, 262], [250, 410], [52, 446]],
+function stem(from, bend, to, width, seed) {
+  const side = (w) => bezierPath([from, bend, bend, to].map(([x, y], i) => [x + w * (i === 3 ? 0.8 : 1), y]), 14);
+  const points = [...side(-width), ...side(width).reverse()];
+  return shape('stem', 'devotion', seed, points, {
+    stops: ['#06140d', '#123524', '#06140d'], from: [from[0] - width, from[1]], to: [from[0] + width, from[1]],
+    rim: side(-width * 0.5), rimColor: '#4d8a68', R: 60, color: '#a9d9bd',
+  });
+}
+
+/** Wrapping paper and ribbon, drawn from closed cubic outlines. */
+function sheet(kind, theme, seed, path, from, to, stops, rimColor, lip = [0, 26]) {
+  const points = bezierPath(path, 14);
+  return shape(kind, theme, seed, points, { stops, from, to, rim: points.slice(...lip), rimColor, R: 140 });
+}
+
+const straight = (...corners) => {
+  const out = [corners[0]];
+  corners.forEach((a, i) => {
+    const b = corners[(i + 1) % corners.length];
+    const at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    out.push(at(1 / 3), at(2 / 3), b);
+  });
+  return out;
 };
 
-const LEAVES = [
-  [[-392, 222], [-522, 62], 'devotion'], [[392, 222], [522, 62], 'eternal'],
-  [[-345, 385], [-522, 290], 'admiration'], [[345, 385], [522, 290], 'passion'],
-  [[-205, 468], [-430, 520], 'desire'], [[205, 468], [430, 520], 'devotion'],
-];
+const DROP = 84;
+const down = ([x, y]) => [x, y + DROP];
+const lower = (s) => {
+  const points = s.points.map(down);
+  return { ...s, points, box: boxOf(points), rim: s.rim.map(down), from: down(s.from), to: down(s.to) };
+};
 
-function stemsAndLeaves(measure, voice) {
-  const groups = [];
-  ROSES.forEach((spec) => {
-    const points = STEMS[spec.theme];
-    const foot = points[3][0];
-    const style = { theme: spec.theme, seed: mix(spec.seed, 900), color: '#b58ac4', next: voice(spec.theme) };
-    const stem = [], tail = [];
-    write(stem, bezier(...points), 9.5, style, measure);
-    write(tail, curve((t) => [foot * (0.9 + t * t * 2), 524 + t * 116]), 9.5, style, measure);
-    groups.push(group(stem), group(tail));
-  });
+export function buildBouquet() {
+  const shapes = [];
+  const paper = ['#07020e', '#1b0b2c', '#33164a'];
 
-  LEAVES.forEach(([base, tip, theme], n) => {
-    const dx = tip[0] - base[0], dy = tip[1] - base[1], len = Math.hypot(dx, dy);
-    const nx = -dy / len, ny = dx / len;
-    const side = (bulge, from = 0, to = 1) => curve((i) => {
-      const t = from + (to - from) * i;
-      const w = Math.sin(Math.PI * t) ** 0.8 * len * bulge;
-      return [base[0] + dx * t + nx * w, base[1] + dy * t + ny * w];
-    });
-    const glyphs = [];
-    const next = voice(theme);
-    // Lines stay clear of the tips, where they would otherwise converge.
-    [0.16, 0, -0.16].forEach((bulge, i) => {
-      write(glyphs, side(bulge, 0.17, 0.83), 8.4,
-        { theme, seed: mix(700 + n, i), color: i % 2 ? '#d48ab4' : '#ab90d6', next }, measure);
-    });
-    const rim = [...side(0.25), ...side(-0.25).reverse()];
-    groups.push(group(glyphs, { outline: rim, rim, palette: ['#0d0614', '#24112f', '#8f6fb8'], ring: 0, origin: base, reach: len }));
-  });
+  // Paper behind everything, opening like a cone.
+  shapes.push(sheet('paper', 'eternal', 201, [
+    [-478, -88], [-330, 40], [-150, -40], [0, -10], [150, -44], [330, 36], [482, -100],
+    [420, 120], [240, 330], [92, 446], [30, 470], [-30, 470], [-92, 446], [-240, 330], [-420, 130], [-478, -88],
+  ], [0, 470], [0, -60], paper, '#8a62c4', [0, 29]));
 
-  const ribbon = [];
-  ['forever is not long, it is deep', 'and we are still falling in'].forEach((words, i) => {
-    write(ribbon, curve((t) => [-95 + 190 * t, 470 + i * 25 + Math.sin(Math.PI * t) * 5]),
-      15, { theme: 'eternal', seed: 80 + i, color: CHAMPAGNE, script: true, next: once(words) }, measure);
-  });
-  groups.push(group(ribbon));
-  return groups;
-}
+  [
+    [[-214, -250], [-478, -300]], [[228, -256], [486, -322]], [[-84, -396], [-226, -566]],
+    [[92, -396], [252, -548]], [[-290, -70], [-498, -176]], [[294, -76], [500, -184]],
+    [[-262, 66], [-488, 176]], [[268, 66], [494, 168]], [[-30, -420], [8, -590]],
+  ].forEach(([base, tip], i) => shapes.push(leaf(base, tip, 300 + i, i % 2 ? 'admiration' : 'devotion')));
 
-/** Glowing motes clinging to the petal lips and drifting around each rose. */
-function stardust(groups, spec, count = 900) {
-  const lips = groups.filter((g) => g.rim);
-  const tint = [THEMES[spec.theme].petal[2], CHAMPAGNE, '#ffffff'];
-  const random = (i, salt) => mix(spec.seed * 1000 + salt, i) / 4294967296;
-  const motes = [];
-  for (let i = 0; motes.length < count; i++) {
-    const onLip = random(i, 1) < 0.35;
-    let x, y;
-    if (onLip) {
-      const { rim } = lips[Math.floor(random(i, 2) * lips.length)];
-      [x, y] = rim[Math.floor(random(i, 3) * rim.length)];
-    } else {
-      // Loose motes stay out of every rose, so they never sit on words.
-      const reach = spec.R * (1.08 + random(i, 4) * 0.8), angle = random(i, 5) * TAU;
-      x = spec.x + Math.cos(angle) * reach;
-      y = spec.y + Math.sin(angle) * reach;
-      if (ROSES.some((r) => Math.hypot(x - r.x, y - r.y) < r.R)) continue;
-    }
-    motes.push({
-      x, y,
-      size: onLip ? 0.3 : 0.35 + random(i, 6) ** 4 * 2,
-      phase: random(i, 7) * TAU,
-      color: tint[random(i, 8) < 0.6 ? 0 : random(i, 9) < 0.7 ? 1 : 2],
-      star: !onLip && i % 45 === 0,
-    });
+  for (const r of ROSES) shapes.push(stem([r.x * 0.82, r.y + r.R * 0.5], [r.x * 0.3, 380], [r.x * 0.045, 536], 7, mix(r.seed, 900)));
+  for (const r of ROSES) shapes.push(...rose(r));
+
+  const gathered = shapes.length;
+  // The two front folds of paper that gather the flowers.
+  shapes.push(sheet('paper', 'desire', 211, [
+    [-424, 66], [-300, 190], [-170, 170], [-40, 228], [46, 268], [88, 330], [66, 446],
+    [20, 462], [-40, 462], [-80, 446], [-200, 340], [-350, 220], [-424, 66],
+  ], [-20, 440], [-300, 100], ['#10030c', '#2c0a22', '#551541'], '#e07ab6', [0, 43]));
+  shapes.push(sheet('paper', 'eternal', 223, [
+    [428, 58], [310, 186], [170, 164], [40, 232], [-40, 282], [-84, 350], [-60, 448],
+    [-20, 464], [40, 464], [82, 448], [200, 344], [356, 216], [428, 58],
+  ], [20, 444], [300, 100], paper, '#b695ee', [0, 43]));
+
+  for (const [dx, seed] of [[-60, 401], [-22, 402], [18, 403], [56, 404]]) {
+    shapes.push(stem([dx * 0.45, 462], [dx, 520], [dx * 2.1, 604], 8, seed));
   }
-  return motes;
-}
 
-export function buildBouquet(measure) {
-  // One voice per theme for the whole bouquet, so a phrase is not heard again
-  // until its theme has said everything else it can.
-  const voices = {};
-  const voice = (theme) => (voices[theme] ??= picker(theme, theme.length * 31));
-  const roses = ROSES.map((spec) => rose(spec, measure, voice));
-  return {
-    // Back to front: stems first, then the roses over them.
-    groups: [...stemsAndLeaves(measure, voice), ...roses.flat()],
-    dust: ROSES.flatMap((spec, i) => stardust(roses[i], spec)),
-    halos: ROSES.map(({ x, y, R, theme }) => ({ x, y, R, color: THEMES[theme].colors[0] })),
-    bounds: { x: 0, y: 72, width: 1090, height: 1290 },
-  };
+  const satin = ['#2a0614', '#7a2440', '#c25a73'];
+  const gold = '#f3d9b4';
+  shapes.push(
+    sheet('ribbon', 'devotion', 501, [[-6, 466], [-80, 500], [-106, 560], [-128, 618], [-108, 604], [-96, 612], [-80, 626], [-64, 566], [-30, 510], [8, 474], [-6, 466]], [0, 460], [-110, 620], satin, gold),
+    sheet('ribbon', 'devotion', 502, [[6, 466], [80, 496], [100, 556], [130, 606], [106, 598], [96, 610], [86, 624], [62, 566], [28, 512], [-8, 474], [6, 466]], [0, 460], [110, 620], satin, gold),
+    sheet('ribbon', 'devotion', 503, [[0, 452], [-60, 404], [-160, 408], [-164, 452], [-166, 500], [-70, 494], [0, 466], [0, 462], [0, 456], [0, 452]], [0, 458], [-160, 440], satin, gold),
+    sheet('ribbon', 'devotion', 504, [[0, 452], [60, 404], [160, 408], [164, 452], [166, 500], [70, 494], [0, 466], [0, 462], [0, 456], [0, 452]], [0, 458], [160, 440], satin, gold),
+    sheet('ribbon', 'passion', 505, straight([-30, 440], [30, 440], [26, 480], [-26, 480]), [0, 440], [0, 480], satin, gold),
+  );
+
+  for (let i = gathered; i < shapes.length; i++) shapes[i] = lower(shapes[i]);
+
+  // Handwritten names, and the motto under the ribbon.
+  const labels = [
+    ...ROSES.filter((r) => r.name).map((r) => ({ text: THEMES[r.theme].name, x: r.x, y: r.y + r.R * 0.45, size: 32 })),
+    { text: 'forever is not long, it is deep', x: 0, y: 716, size: 30 },
+  ];
+
+  const halos = ROSES.map(({ x, y, R, theme }) => ({ x, y, R, color: HUES[theme][2] }));
+  const sparks = [];
+  for (let i = 0; i < 1400; i++) {
+    const s = shapes[mix(5, i) % shapes.length];
+    const [x, y] = s.rim[mix(9, i) % s.rim.length];
+    sparks.push({ x, y, r: 0.4 + (mix(13, i) / 4294967296) ** 3 * 1.8, tone: i % 3 });
+  }
+  return { shapes, labels, halos, sparks, home: { x: 0, y: 84 }, size: { width: 1060, height: 1450 } };
 }

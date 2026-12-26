@@ -1,177 +1,197 @@
-import { apply, compose, frameOf } from './camera.js';
-import { THEMES } from './verses.js';
+// Draws one frame. Everything that can be built once is built once: outlines,
+// gradients, glows and the starfield. A frame only places them.
+import { MAX_ZOOM } from './camera.js';
 import { fontFor } from './fonts.js';
+import { THEMES } from './verses.js';
+import { createLayout, spacing } from './text.js';
 import { reveal } from './reveal.js';
 
-// Cached letters at several sizes, always scaled down, never up, so they stay
-// sharp at any pixel density. Above the largest, letters are drawn as vectors.
-const TIERS = [32, 64, 128];
-const sprites = new Map();
+const CHAMPAGNE = '#f6e1bd';
+// The smallest phrases grow with the screen, within these bounds, in pixels.
+const basePx = (fit) => Math.min(14, Math.max(9.5, fit * 15));
 
-function sprite(ch, color, script, em) {
-  const key = ch + color + em + (script ? '~' : '');
-  let c = sprites.get(key);
-  if (!c) {
-    c = document.createElement('canvas');
-    c.width = c.height = em * 2;
-    const g = c.getContext('2d');
-    g.font = fontFor(em, script);
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillStyle = color;
-    g.fillText(ch, em, em);
-    sprites.set(key, c);
+const path = (points, close) => {
+  const p = new Path2D();
+  points.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
+  if (close) p.closePath();
+  return p;
+};
+
+function glowSprite(color) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const fill = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  fill.addColorStop(0, color + '66');
+  fill.addColorStop(0.55, color + '1c');
+  fill.addColorStop(1, color + '00');
+  g.fillStyle = fill;
+  g.fillRect(0, 0, 256, 256);
+  return c;
+}
+
+/** Stars and faint nebula, painted once per screen size. They never move. */
+function paintSky(width, height) {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, width, height);
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const reach = Math.max(width, height);
+  for (const [color, x, y] of [['#3a1660', 0.18, 0.24], ['#5a0b2c', 0.82, 0.62], ['#2a1150', 0.7, 0.12]]) {
+    const fill = g.createRadialGradient(x * width, y * height, 0, x * width, y * height, reach * 0.42);
+    fill.addColorStop(0, color + '30');
+    fill.addColorStop(1, color + '00');
+    g.fillStyle = fill;
+    g.fillRect(0, 0, width, height);
+  }
+  const unit = reach / 1600;
+  for (let i = 0; i < 700; i++) {
+    g.globalAlpha = 0.15 + random() ** 2 * 0.75;
+    g.fillStyle = ['#ffffff', '#ffd3e2', '#cbb6ff'][i % 3];
+    g.beginPath();
+    g.arc(random() * width, random() * height, (0.3 + random() ** 5 * 1.6) * unit, 0, 6.283);
+    g.fill();
   }
   return c;
 }
 
-function trace(ctx, points, close) {
-  ctx.beginPath();
-  for (const [x, y] of points) ctx.lineTo(x, y);
-  if (close) ctx.closePath();
-}
+export function createRenderer(ctx, scene) {
+  // Two rulers: one canvas switching fonts would measure serif phrases in script.
+  const rulerFor = (script) => {
+    const g = document.createElement('canvas').getContext('2d');
+    g.font = fontFor(100, script);
+    return g;
+  };
+  const ruler = rulerFor(false), scriptRuler = rulerFor(true);
+  const widths = new Map();
+  const widthOf = (text) => {
+    let w = widths.get(text);
+    // A little generous: small type renders slightly wider than it measures.
+    if (w === undefined) widths.set(text, (w = (ruler.measureText(text).width / 100) * 1.03));
+    return w;
+  };
 
-/** One petal body: soft shading behind the words and a lit lip beside them. */
-function petal(ctx, group, alpha) {
-  const [deep, mid, lit] = group.palette;
-  const [ox, oy] = group.origin;
-  const { reach } = group;
+  const labels = scene.labels.map((label) => {
+    const w = (scriptRuler.measureText(label.text).width / 100) * label.size;
+    const h = label.size * 0.75;
+    return { ...label, box: [label.x - w / 2 - 6, label.y - h, label.x + w / 2 + 6, label.y + h] };
+  });
+  const layout = createLayout(scene.shapes, labels, widthOf);
 
-  trace(ctx, group.outline, true);
-  const body = ctx.createRadialGradient(ox, oy, reach * 0.35, ox, oy, reach * 1.08);
-  body.addColorStop(0, '#000000');
-  body.addColorStop(0.62, deep);
-  body.addColorStop(1, mid);
-  ctx.globalAlpha = 0.82 * alpha;
-  ctx.fillStyle = body;
-  ctx.fill();
-
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.strokeStyle = lit;
-  ctx.lineCap = 'round';
-  trace(ctx, group.rim, false);
-  for (const [width, strength] of [[2.4, 0.07], [0.7, 0.32]]) {
-    ctx.lineWidth = width;
-    ctx.globalAlpha = strength * alpha;
-    ctx.stroke();
-  }
-  ctx.globalCompositeOperation = 'source-over';
-}
-
-const colorOf = (glyph) => glyph.color ?? THEMES[glyph.theme].colors[glyph.seed % 3];
-
-/**
- * Draws one frame. Returns the drawn letter nearest to `view.aim`, which the
- * input layer uses to keep a diving visitor from falling into empty space.
- */
-export function draw(ctx, scene, cam, view, childrenOf) {
-  const { width, height, dpr, aim } = view;
-  const hw = width / 2, hh = height / 2;
-  let nearest = null, best = Infinity, motes = null;
-
-  const setFrame = (m) =>
-    ctx.setTransform(m.a * dpr, m.b * dpr, -m.b * dpr, m.a * dpr, (m.e + hw) * dpr, (m.f + hh) * dpr);
-
-  function glyph(g, parent, alpha) {
-    const [x, y] = apply(parent, g.x, g.y);
-    const scale = Math.hypot(parent.a, parent.b);
-    const px = scale * g.s;
-    const r = px * 0.75;
-    if (x + r < -hw || x - r > hw || y + r < -hh || y - r > hh) return;
-    const color = colorOf(g);
-
-    if (px * dpr < 4) {
-      if (px * dpr < 1) return;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.globalAlpha = alpha * 0.75;
-      ctx.fillStyle = color;
-      ctx.fillRect(x + hw - px * 0.22, y + hh - px * 0.22, px * 0.5, px * 0.5);
-      return;
+  const art = scene.shapes.map((s) => {
+    const gradient = ctx.createLinearGradient(...s.from, ...s.to);
+    s.stops.forEach((color, i) => gradient.addColorStop(i / (s.stops.length - 1), color));
+    return { box: s.box, body: path(s.points, true), rim: path(s.rim), gradient, rimColor: s.rimColor, R: s.R };
+  });
+  const glows = scene.halos.map((h) => ({ ...h, sprite: glowSprite(h.color) }));
+  const sparks = ['#ffffff', CHAMPAGNE, '#ffb3cd'].map((color, tone) => {
+    const p = new Path2D();
+    for (const s of scene.sparks) {
+      if (s.tone !== tone) continue;
+      p.moveTo(s.x + s.r, s.y);
+      p.arc(s.x, s.y, s.r, 0, 6.283);
     }
+    return { color, p };
+  });
+  let sky = null;
 
-    const { solid, inner } = reveal(px);
-    const m = compose(parent, g);
-    if (solid * alpha > 0.01) {
-      setFrame(m);
-      ctx.globalAlpha = solid * alpha;
-      const tier = TIERS.find((em) => em >= px * dpr);
-      if (tier) {
-        ctx.drawImage(sprite(g.ch, color, g.script, tier), -100, -100, 200, 200);
-      } else {
-        ctx.font = fontFor(100, g.script);
-        ctx.fillStyle = color;
-        ctx.fillText(g.ch, 0, 0);
-      }
-      const d = Math.hypot(x - aim.x, y - aim.y);
-      if (inner < 0.5 && d < best) {
-        best = d;
-        nearest = { x, y, px, angle: Math.atan2(m.b, m.a) };
-      }
-    }
-    if (inner * alpha > 0.01) {
-      for (const kid of childrenOf(g)) glyph(kid, m, inner * alpha);
-    }
-  }
+  return function render(cam, view) {
+    const { width, height, dpr, fit } = view;
+    const W = ctx.canvas.width, H = ctx.canvas.height;
+    if (!sky || sky.width !== W || sky.height !== H) sky = paintSky(W, H);
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+    const hw = width / 2, hh = height / 2;
+    const seen = [cam.x - hw / cam.k, cam.y - hh / cam.k, cam.x + hw / cam.k, cam.y + hh / cam.k];
+    const visible = (box) => box[0] < seen[2] && box[2] > seen[0] && box[1] < seen[3] && box[3] > seen[1];
+    const zoom = cam.k / fit;
+    const far = Math.max(0, Math.min(1, (3 - zoom) / 2)); // distant-view effects
 
-  // Deep inside, start two letters up: everything farther out is off screen.
-  const base = Math.max(0, cam.path.length - 2);
-  const frame = frameOf(cam, base);
-
-  if (base > 0) {
-    const root = cam.path[base - 1];
-    for (const kid of childrenOf(root)) glyph(kid, frame, 1);
-  } else {
-    const scale = Math.hypot(frame.a, frame.b);
-    const overview = Math.min(1, (view.fit * 2.5) / scale);
-    const body = Math.min(1, (view.fit * 5) / scale);
-
-    // Shafts of light from above, fading as you go in.
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = overview * overview;
-    ctx.drawImage(scene.shafts, 0, 0, ctx.canvas.width, ctx.canvas.height);
-
-    // Nebula glow behind each rose.
-    ctx.globalCompositeOperation = 'lighter';
-    setFrame(frame);
-    ctx.globalAlpha = overview;
-    const { box } = scene;
-    ctx.drawImage(scene.nebula, box.x, box.y, box.size, box.size);
-    for (const halo of scene.halos) {
-      setFrame(frame);
-      const g = ctx.createRadialGradient(halo.x, halo.y, 0, halo.x, halo.y, halo.R * 1.5);
-      g.addColorStop(0, halo.color + '38');
-      g.addColorStop(0.55, halo.color + '12');
-      g.addColorStop(1, halo.color + '00');
-      ctx.globalAlpha = overview;
-      ctx.fillStyle = g;
-      ctx.fillRect(halo.x - halo.R * 1.5, halo.y - halo.R * 1.5, halo.R * 3, halo.R * 3);
-    }
+    ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(sky, 0, 0);
 
-    const visible = scene.groups.filter((group) => {
-      const [cx, cy] = apply(frame, group.cx, group.cy);
-      const radius = group.radius * scale;
-      return cx + radius >= -hw && cx - radius <= hw && cy + radius >= -hh && cy - radius <= hh;
-    });
-    if (body > 0.02) {
-      for (const group of visible) {
-        if (!group.outline) continue;
-        setFrame(frame);
-        petal(ctx, group, body);
+    const k = cam.k * dpr;
+    ctx.setTransform(k, 0, 0, k, W / 2 - cam.x * k, H / 2 - cam.y * k);
+
+    if (far > 0) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = far;
+      for (const { x, y, R, sprite } of glows) ctx.drawImage(sprite, x - R * 1.7, y - R * 1.7, R * 3.4, R * 3.4);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    ctx.lineJoin = ctx.lineCap = 'round';
+    for (const a of art) {
+      if (!visible(a.box)) continue;
+      // a soft shadow cast on whatever lies beneath
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = Math.min(a.R * 0.07, 14 / cam.k);
+      ctx.stroke(a.body);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = a.gradient;
+      ctx.fill(a.body);
+      ctx.strokeStyle = a.rimColor;
+      ctx.globalAlpha = 0.16;
+      ctx.lineWidth = Math.min(a.R * 0.04, 8 / cam.k);
+      ctx.stroke(a.rim);
+      ctx.globalAlpha = 0.7;
+      ctx.lineWidth = Math.min(a.R * 0.008, 1.8 / cam.k);
+      ctx.stroke(a.rim);
+    }
+
+    if (far > 0) {
+      for (const { color, p } of sparks) {
+        ctx.globalAlpha = 0.55 * far;
+        ctx.fillStyle = color;
+        ctx.fill(p);
       }
     }
-    for (const group of visible) {
-      for (const g of group.glyphs) glyph(g, frame, 1);
+
+    // Words are placed in screen pixels, so they are vector-sharp at any depth.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const base = basePx(fit) / fit;
+    const depth = Math.log2(Math.min(zoom, MAX_ZOOM));
+    const level = Math.floor(depth + 1e-9);
+    const { coarse, fine } = reveal(Math.max(0, depth - level));
+    let count = 0;
+
+    for (const [at, alpha] of [[level, coarse], [level + 1, fine]]) {
+      if (alpha <= 0.01) continue;
+      const size = base / 2 ** at;
+      ctx.font = fontFor(size * cam.k);
+      let color = null, strength = 0;
+      layout(at, base, seen, (p) => {
+        const { kind, theme, color: own } = scene.shapes[p.shape];
+        // Petals mix their theme's three shades, so no layer reads as a slab.
+        const next = kind === 'petal' ? THEMES[theme].colors[p.tone] : own;
+        if (next !== color) ctx.fillStyle = color = next;
+        // The flowers speak loudest; paper and leaves murmur.
+        const voice = alpha * (kind === 'petal' ? 1 : 0.55);
+        if (voice !== strength) ctx.globalAlpha = strength = voice;
+        ctx.fillText(p.text, hw + (p.x - cam.x) * cam.k, hh + (p.y - cam.y) * cam.k);
+        count++;
+      });
     }
-    const toScreen = (x, y) => {
-      const [sx, sy] = apply(frame, x, y);
-      return [sx + hw, sy + hh];
-    };
-    motes = { toScreen, scale, alpha: overview };
-  }
-  ctx.globalAlpha = 1;
-  return { nearest, motes };
+
+    const named = Math.max(0, Math.min(1, 3.4 - zoom));
+    if (named > 0) {
+      ctx.globalAlpha = named;
+      ctx.fillStyle = CHAMPAGNE;
+      for (const l of labels) {
+        if (!visible(l.box)) continue;
+        ctx.font = fontFor(l.size * cam.k, true);
+        ctx.fillText(l.text, hw + (l.x - cam.x) * cam.k, hh + (l.y - cam.y) * cam.k);
+      }
+    }
+    ctx.globalAlpha = 1;
+    return { phrases: count, level, layout, base, widthOf, rowPx: (base / 2 ** level) * cam.k * spacing(level).pitch };
+  };
 }

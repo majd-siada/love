@@ -256,43 +256,22 @@ export function mix(seed, i) {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-/** An endless word source that reads as consecutive lines of one theme. */
-export function stream(theme, seed) {
-  const { lines } = THEMES[theme];
-  let line = seed % lines.length;
-  let words = lines[line].split(' ');
-  let i = 0;
-  const refill = () => {
-    line = (line + 1 + (seed % 5)) % lines.length;
-    words = lines[line].split(' ');
-    i = 0;
-  };
-  return {
-    /** As many whole words as fit in `capacity` characters, at least one. */
-    take(capacity) {
-      if (i >= words.length) refill();
-      let out = words[i++];
-      while (i < words.length && out.length + 1 + words[i].length <= capacity) out += ' ' + words[i++];
-      return out;
-    },
-  };
-}
+// Very short ones, for the narrow parts of a petal.
+const BRIEF = {
+  passion: ['my flame', 'burn with me', 'you, ablaze', 'my spark', 'red dawn', 'so alive',
+    'wildfire', 'my heat', 'you blaze', 'aglow', 'my ember', 'kindled'],
+  desire: ['come closer', 'stay', 'my longing', 'so near', 'linger', 'your breath',
+    'nearer', 'tonight', 'your lips', 'slow dusk', 'I want you', 'hold me'],
+  admiration: ['you shine', 'rare light', 'my wonder', 'pure grace', 'so brave', 'adored',
+    'so wise', 'luminous', 'in awe', 'my muse', 'so gentle', 'radiant'],
+  devotion: ['still here', 'yours', 'my home', 'lean on me', 'I remain', 'held close',
+    'my vow', 'faithful', 'rest here', 'I stay', 'my harbour', 'all in'],
+  eternal: ['always', 'my forever', 'every life', 'endless', 'still you', 'beyond time',
+    'evermore', 'timeless', 'our stars', 'no ending', 'you, again', 'so vast'],
+};
 
-/**
- * Hands out whole phrases, never a fragment, and cycles through the theme so
- * neighbouring petals do not echo each other.
- */
-export function picker(theme, seed) {
-  const { lines, short } = THEMES[theme];
-  const queue = [...lines, ...short]
-    .map((text, i) => ({ text, order: mix(seed, i) }))
-    .sort((a, b) => a.order - b.order)
-    .map((p) => p.text);
-  return (maxWidth, widthOf) => {
-    const i = queue.findIndex((p) => widthOf(p) <= maxWidth);
-    if (i < 0) return null;
-    const [phrase] = queue.splice(i, 1);
-    queue.push(phrase);
-    return phrase;
-  };
-}
+/** One short phrase per text element, never a fragment. */
+export const PHRASES = Object.fromEntries(THEME_KEYS.map((key) => [
+  key,
+  [...THEMES[key].short, ...BRIEF[key], ...THEMES[key].lines.filter((l) => l.length <= 32)],
+]));

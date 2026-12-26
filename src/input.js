@@ -52,7 +52,7 @@ export function attachInput(canvas, { zoom, pan, reset }) {
       pointers.set(e.pointerId, now);
       const after = spread();
       pan(after.x - before.x, after.y - before.y);
-      if (before.d > 0 && after.d > 0) zoom(after.x, after.y, Math.log(after.d / before.d), true);
+      if (before.d > 0 && after.d > 0) zoom(after.x, after.y, Math.log(after.d / before.d));
     }
   });
 

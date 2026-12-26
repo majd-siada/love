@@ -38,3 +38,20 @@ Layout geometry, the poetry itself, typography, particle behaviour.
 - Readability outranks floral density: no two lines of text may touch. Roses, stems,
   leaves and names are laid out in separate space, enforced by a collision test.
 - Petal phrases are always complete.
+
+## Revision: realistic bouquet, straight phrases, smooth zoom
+
+This replaces the letters-filled-with-words model and the curved layout above.
+
+- **Stationary:** no drift, rotation, twinkle or idle animation. A frame is drawn
+  only when the view changes. At the overview the bouquet is exactly centred and
+  cannot be dragged; zoom holds the point under the pointer.
+- **Bouquet:** layered rose petals, leaves, stems, paper wrap and ribbon, listed
+  back to front as outlines (`src/bouquet.js`).
+- **Typography:** only straight, horizontal, whole phrases, set in the visible
+  part of each shape (`src/text.js`).
+- **Depth:** each doubling of zoom swaps in a new layer at half the size, built
+  only for what is on screen. Zoom is capped at 2^20.
+- **Performance:** the cause of the lag was a full repaint with one draw per
+  letter and new gradients every frame. Now one draw per phrase, with outlines,
+  gradients, glows and starfield built once.

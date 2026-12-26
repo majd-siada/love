@@ -1,73 +1,105 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { write, buildBouquet } from '../src/bouquet.js';
-import { picker, THEMES, THEME_KEYS } from '../src/verses.js';
+import { buildBouquet } from '../src/bouquet.js';
+import { createLayout } from '../src/text.js';
+import { inside, subtract, touched } from '../src/shapes.js';
+import { PHRASES, THEME_KEYS } from '../src/verses.js';
+import { reveal } from '../src/reveal.js';
 
-const measure = () => 0.5;
-const read = (glyphs) => glyphs.map((g) => g.ch).join('');
-const squash = (s) => s.replaceAll(' ', '');
-const line = (from, to) => [from, to];
+const widthOf = (text) => text.length * 0.5;
+const scene = buildBouquet();
+const layout = createLayout(scene.shapes, [], widthOf);
+const everywhere = [-600, -700, 600, 700];
+const collect = (level, view = everywhere, base = 16) => {
+  const out = [];
+  layout(level, base, view, (p) => out.push(p));
+  return out;
+};
 
-const style = (next) => ({ theme: 'passion', seed: 1, color: '#fff', next });
-
-test('only complete phrases are set on a curve', () => {
-  const glyphs = [];
-  write(glyphs, line([0, 0], [400, 0]), 10, style(picker('passion', 3)), measure);
-  const phrases = [...THEMES.passion.lines, ...THEMES.passion.short].map(squash);
-  for (const part of read(glyphs).split('·')) assert.ok(phrases.includes(part), part);
-  assert.ok(glyphs.every((g) => g.x >= 0 && g.x <= 400));
+test('intervals: room inside a square, and what another shape takes away', () => {
+  const square = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  assert.deepEqual(inside(square, 2, 4), [[0, 10]]);
+  assert.deepEqual(subtract([[0, 10]], touched([[4, 0], [6, 0], [6, 10], [4, 10]], 2, 4)), [[0, 4], [6, 10]]);
 });
 
-test('a curve too short for any phrase shrinks the type instead of cutting words', () => {
-  const glyphs = [];
-  write(glyphs, line([0, 0], [20, 0]), 10, style(picker('passion', 3)), measure);
-  assert.ok(THEMES.passion.short.map(squash).includes(read(glyphs)));
-  assert.ok(glyphs[0].s < 10);
+test('every phrase is a whole phrase of its theme', () => {
+  for (const p of collect(1)) assert.ok(PHRASES[scene.shapes[p.shape].theme].includes(p.text), p.text);
 });
 
-test('text reads left to right even on a right-to-left curve', () => {
-  const glyphs = [];
-  write(glyphs, line([400, 0], [0, 0]), 10, style(picker('passion', 3)), measure);
-  assert.ok(glyphs[0].x < glyphs.at(-1).x);
-  assert.ok(Math.abs(glyphs[0].r) < 1e-9);
-});
-
-test('phrases do not repeat until the theme is used up', () => {
-  const next = picker('desire', 9);
-  const total = THEMES.desire.lines.length + THEMES.desire.short.length;
-  const seen = new Set(Array.from({ length: total }, () => next(Infinity, (p) => p.length)));
-  assert.equal(seen.size, total);
-});
-
-test('the bouquet holds five roses with particles', () => {
-  const scene = buildBouquet(measure);
-  assert.equal(scene.halos.length, 5);
-  assert.equal(THEME_KEYS.length, 5);
-  assert.ok(scene.dust.length >= 4000);
-  assert.ok(scene.groups.every((g) => Number.isFinite(g.radius)));
-});
-
-test('no letter anywhere in the bouquet collides with another', () => {
-  const all = buildBouquet(measure).groups.flatMap((g) => g.glyphs);
-  const hits = [];
-  for (let i = 0; i < all.length; i++) {
-    for (let j = i + 1; j < all.length; j++) {
-      const a = all[i], b = all[j];
-      // Letters of one line sit side by side; separate lines need a clear gap.
-      const need = ((a.s + b.s) / 2) * (a.line === b.line ? 0.4 : 0.95);
-      if (Math.abs(a.x - b.x) < need && Math.hypot(a.x - b.x, a.y - b.y) < need) {
-        hits.push(`${a.theme} ${a.ch}@${a.x | 0},${a.y | 0} / ${b.theme} ${b.ch}`);
+test('no two phrases overlap, at any level', () => {
+  for (const level of [0, 1, 2, 3]) {
+    const all = collect(level).sort((a, b) => a.y - b.y || a.x - b.x);
+    assert.ok(all.length > 50, `level ${level}: ${all.length}`);
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length && all[j].y - all[i].y < all[i].size; j++) {
+        const gap = Math.abs(all[i].x - all[j].x) - (all[i].w + all[j].w) / 2;
+        assert.ok(gap > 0, `level ${level}: "${all[i].text}" meets "${all[j].text}"`);
       }
     }
   }
-  assert.deepEqual(hits.slice(0, 12), [], `${hits.length} collisions`);
 });
 
-test('no petal phrase is repeated more than twice in the whole bouquet', () => {
-  const petals = buildBouquet(measure).groups.filter((g) => g.ring !== undefined && g.reach < 160);
-  const times = {};
-  for (const g of petals) {
-    for (const phrase of read(g.glyphs).split('·')) if (phrase) times[phrase] = (times[phrase] ?? 0) + 1;
+test('no phrase crosses into a shape lying on top of its own', () => {
+  for (const p of collect(1)) {
+    for (const over of scene.shapes.slice(p.shape + 1)) {
+      for (const [a, b] of touched(over.points, p.y - p.size * 0.6, p.y + p.size * 0.6)) {
+        assert.ok(b <= p.x - p.w / 2 || a >= p.x + p.w / 2, `"${p.text}" is covered`);
+      }
+    }
   }
-  assert.deepEqual(Object.entries(times).filter(([, n]) => n > 2), []);
+});
+
+test('zooming in reveals more, smaller phrases, without limit', () => {
+  const counts = [0, 1, 2].map((level) => collect(level).length);
+  assert.ok(counts[1] > counts[0] * 2 && counts[2] > counts[1] * 2, counts.join());
+  const [x, y] = [-136, 120]; // inside a front petal
+  const size = 16 / 2 ** 14;
+  assert.ok(collect(14, [x - size * 40, y - size * 20, x + size * 40, y + size * 20]).length > 5);
+});
+
+test('a place looks the same when you return to it', () => {
+  const view = [-200, -200, 0, 0];
+  const first = collect(2, view).map((p) => p.text + p.x + p.y);
+  collect(5, view);
+  assert.deepEqual(collect(2, view).map((p) => p.text + p.x + p.y), first);
+});
+
+test('the bouquet has all five themes and sits around its centre', () => {
+  assert.deepEqual([...new Set(scene.shapes.map((s) => s.theme))].sort(), [...THEME_KEYS].sort());
+  const boxes = scene.shapes.map((s) => s.box);
+  const mid = (i) => (Math.min(...boxes.map((b) => b[i])) + Math.max(...boxes.map((b) => b[i + 2]))) / 2;
+  assert.ok(Math.abs(mid(0) - scene.home.x) < 15, `${mid(0)}`);
+  assert.ok(Math.abs(mid(1) - scene.home.y) < 45, `${mid(1)}`);
+});
+
+test('two layers of poetry are never visible at once', () => {
+  for (let t = 0; t <= 1; t += 0.001) {
+    const { coarse, fine } = reveal(t);
+    assert.ok(coarse === 0 || fine === 0, `t=${t}`);
+  }
+});
+
+test('deep zoom only sets the stretches on screen', () => {
+  const fresh = createLayout(scene.shapes, [], widthOf);
+  const before = process.memoryUsage().heapUsed;
+  const size = 16 / 2 ** 18;
+  let found = 0;
+  fresh(18, 16, [-136 - size * 40, 120 - size * 20, -136 + size * 40, 120 + size * 20], () => found++);
+  const grown = (process.memoryUsage().heapUsed - before) / 1e6;
+  assert.ok(found > 5);
+  assert.ok(grown < 8, `${grown.toFixed(0)} MB`);
+});
+
+test('neighbouring phrases on a long row keep a clear space between them', () => {
+  for (const level of [1, 3, 8]) {
+    const size = 16 / 2 ** level;
+    const all = collect(level, [-136 - size * 200, 120 - size * 20, -136 + size * 200, 120 + size * 20])
+      .sort((a, b) => a.shape - b.shape || a.y - b.y || a.x - b.x);
+    all.slice(1).forEach((b, i) => {
+      const a = all[i];
+      if (a.shape !== b.shape || a.y !== b.y) return;
+      const gap = b.x - a.x - (a.w + b.w) / 2;
+      assert.ok(gap >= size * 1.2, `level ${level}: "${a.text}" / "${b.text}" ${(gap / size).toFixed(2)}em`);
+    });
+  }
 });
