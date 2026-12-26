@@ -35,6 +35,20 @@ function shape(kind, theme, seed, points, extra) {
   return { kind, theme, seed, points, box: boxOf(points), color: THEMES[theme].colors[seed % 3], ...extra };
 }
 
+/** Fine lines running from the base of a petal out toward its lip. */
+function veinsOf(base, lip, seed, count = 7) {
+  return Array.from({ length: count }, (_, i) => {
+    const [tx, ty] = lip[Math.floor(((i + 0.5) / count) * lip.length)];
+    const reach = 0.62 + (mix(seed, i) / 4294967296) * 0.26;
+    const dx = (tx - base[0]) * reach, dy = (ty - base[1]) * reach;
+    const bend = (i - (count - 1) / 2) * 0.035;
+    return [0, 0.25, 0.5, 0.75, 1].map((t) => {
+      const bow = Math.sin(Math.PI * t) * bend;
+      return [base[0] + dx * t - dy * bow, base[1] + dy * t + dx * bow];
+    });
+  });
+}
+
 function rose({ theme, x, y, R, tilt, seed }) {
   const [deep, mid, lit, rim] = HUES[theme];
   const out = [];
@@ -47,6 +61,7 @@ function rose({ theme, x, y, R, tilt, seed }) {
     const id = mix(seed, 100 + n++);
     out.push(shape('petal', theme, id, points, {
       stops, from: place(from), to: place(to), rim: points.slice(lip[0], lip[1]), rimColor: rim, R,
+      veins: veinsOf(place(from), points.slice(lip[0], lip[1]), id),
     }));
   };
 
@@ -101,6 +116,9 @@ function leaf(base, tip, seed, theme) {
     stops: ['#020a07', '#0c2419', '#1c4531'], from: base, to: tip,
     rim: [at(0, 0), at(0.3, 0.015), at(0.62, -0.01), at(0.92, 0)], rimColor: '#6fae8c', R: 110,
     color: ['#a9d9bd', '#c4e3c9', '#b9c9ec'][seed % 3],
+    // Side veins branching from the midrib.
+    veins: [0.14, 0.28, 0.42, 0.56, 0.7].flatMap((t) =>
+      [1, -1].map((side) => [at(t, 0), at(t + 0.09, side * 0.09), at(t + 0.17, side * 0.17)])),
   });
 }
 
@@ -133,8 +151,38 @@ const DROP = 250;
 const lower = (s, drop = DROP, wide = 1.15) => {
   const down = ([x, y]) => [x * wide, y + drop];
   const points = s.points.map(down);
-  return { ...s, points, box: boxOf(points), rim: s.rim.map(down), from: down(s.from), to: down(s.to) };
+  const veins = s.veins?.map((line) => line.map(down));
+  return { ...s, points, veins, box: boxOf(points), rim: s.rim.map(down), from: down(s.from), to: down(s.to) };
 };
+
+// Where baby's breath peeks out: [from, toward] behind the roses.
+const SPRIGS = [
+  [[-120, -520], [-190, -640]], [[120, -520], [196, -632]], [[-390, -370], [-510, -470]], [[392, -368], [512, -474]],
+  [[-480, -130], [-624, -160]], [[482, -134], [626, -168]], [[-480, 100], [-610, 170]], [[482, 104], [612, 176]],
+  [[-170, -190], [-182, -300]], [[172, -192], [184, -296]], [[-140, 420], [-228, 372]], [[142, 420], [230, 370]],
+  [[-40, 520], [-116, 468]], [[40, 520], [118, 470]],
+];
+
+/** A branching spray of tiny five-petalled blossoms. */
+function sprig([from, to], seed) {
+  const random = (i) => mix(seed, i) / 4294967296;
+  const stems = [], blooms = [];
+  const dx = to[0] - from[0], dy = to[1] - from[1];
+  for (let b = 0; b < 6; b++) {
+    const spread = (b - 2.5) * 0.24 + (random(b) - 0.5) * 0.2;
+    const length = 0.65 + random(b + 20) * 0.45;
+    const end = [from[0] + (dx - dy * spread) * length, from[1] + (dy + dx * spread) * length];
+    stems.push([from, [from[0] + dx * 0.55, from[1] + dy * 0.55], end]);
+    for (let n = 0; n < 3; n++) {
+      blooms.push({
+        x: end[0] + (random(b * 3 + n + 40) - 0.5) * 34,
+        y: end[1] + (random(b * 3 + n + 70) - 0.5) * 34,
+        r: 3 + random(b * 3 + n + 100) * 3,
+      });
+    }
+  }
+  return { stems, blooms };
+}
 
 export function buildBouquet() {
   const shapes = [];
@@ -153,6 +201,7 @@ export function buildBouquet() {
   ].forEach(([base, tip], i) => shapes.push(leaf(base, tip, 300 + i, i % 2 ? 'adoration' : 'devotion')));
 
   for (const r of ROSES) shapes.push(stem([r.x * 0.82, r.y + r.R * 0.5], [r.x * 0.3, 490], [r.x * 0.04, 665], 7, mix(r.seed, 900)));
+  const sprigsUnder = shapes.length;
   for (const r of ROSES) shapes.push(...rose(r));
 
   const gathered = shapes.length;
@@ -160,27 +209,38 @@ export function buildBouquet() {
   shapes.push(sheet('paper', 'desire', 211, [
     [-424, 66], [-300, 190], [-170, 170], [-40, 228], [46, 268], [88, 330], [66, 446],
     [20, 462], [-40, 462], [-80, 446], [-200, 340], [-350, 220], [-424, 66],
-  ], [-20, 440], [-300, 100], ['#10030c', '#2c0a22', '#551541'], '#e07ab6', [0, 43]));
+  ], [-20, 440], [-300, 100], ['#10030c', '#2c0a22', '#551541'], '#e9b98a', [0, 43]));
   shapes.push(sheet('paper', 'eternal', 223, [
     [428, 58], [310, 186], [170, 164], [40, 232], [-40, 282], [-84, 350], [-60, 448],
     [-20, 464], [40, 464], [82, 448], [200, 344], [356, 216], [428, 58],
-  ], [20, 444], [300, 100], paper, '#b695ee', [0, 43]));
+  ], [20, 444], [300, 100], paper, '#e9b98a', [0, 43]));
 
   for (const [dx, seed] of [[-60, 401], [-22, 402], [18, 403], [56, 404]]) {
     shapes.push(stem([dx * 0.45, 462], [dx, 520], [dx * 2.1, 604], 8, seed));
   }
 
-  const satin = ['#2a0614', '#7a2440', '#c25a73'];
-  const gold = '#f3d9b4';
-  shapes.push(
-    sheet('ribbon', 'devotion', 501, [[-6, 466], [-80, 500], [-106, 560], [-128, 618], [-108, 604], [-96, 612], [-80, 626], [-64, 566], [-30, 510], [8, 474], [-6, 466]], [0, 460], [-110, 620], satin, gold),
-    sheet('ribbon', 'devotion', 502, [[6, 466], [80, 496], [100, 556], [130, 606], [106, 598], [96, 610], [86, 624], [62, 566], [28, 512], [-8, 474], [6, 466]], [0, 460], [110, 620], satin, gold),
-    sheet('ribbon', 'devotion', 503, [[0, 452], [-60, 404], [-160, 408], [-164, 452], [-166, 500], [-70, 494], [0, 466], [0, 462], [0, 456], [0, 452]], [0, 458], [-160, 440], satin, gold),
-    sheet('ribbon', 'devotion', 504, [[0, 452], [60, 404], [160, 408], [164, 452], [166, 500], [70, 494], [0, 466], [0, 462], [0, 456], [0, 452]], [0, 458], [160, 440], satin, gold),
-    sheet('ribbon', 'passion', 505, straight([-30, 440], [30, 440], [26, 480], [-26, 480]), [0, 440], [0, 480], satin, gold),
-  );
-
   for (let i = gathered; i < shapes.length; i++) shapes[i] = lower(shapes[i]);
+
+  // A satin bow, with light falling along its folds.
+  const satin = ['#1d0209', '#8c1437', '#3b0616', '#c02c57', '#4a0a1d', '#8a1a3c', '#22030c'];
+  const gold = '#f0c48c';
+  // It is drawn about its knot, then widened so it sits like real ribbon.
+  const tie = ([x, y]) => [x * 1.4, 458 + (y - 458) * (y > 500 ? 1 : 1.3)];
+  const ribbon = (seed, path, from, to, folds, extra) => {
+    const loop = sheet('ribbon', 'passion', seed, path.map(tie), tie(from), tie(to), satin, gold);
+    loop.veins = folds.map((fold) => bezierPath(fold.map(tie), 12));
+    shapes.push(lower(Object.assign(loop, extra)));
+  };
+  ribbon(501, [[-6, 466], [-80, 500], [-106, 560], [-128, 618], [-108, 604], [-96, 612], [-80, 626], [-64, 566], [-30, 510], [8, 474], [-6, 466]],
+    [-130, 520], [-10, 590], [[[-6, 470], [-50, 500], [-80, 550], [-100, 606]], [[2, 476], [-30, 512], [-56, 552], [-78, 610]]]);
+  ribbon(502, [[6, 466], [80, 496], [100, 556], [130, 606], [106, 598], [96, 610], [86, 624], [62, 566], [28, 512], [-8, 474], [6, 466]],
+    [130, 520], [10, 590], [[[6, 470], [50, 500], [80, 548], [102, 596]], [[-2, 476], [28, 512], [56, 556], [82, 608]]]);
+  ribbon(503, [[0, 452], [-60, 404], [-160, 408], [-164, 452], [-166, 500], [-70, 494], [0, 466], [0, 462], [0, 456], [0, 452]],
+    [-150, 400], [-20, 505], [[[-14, 452], [-60, 428], [-110, 420], [-146, 440]], [[-14, 462], [-60, 478], [-110, 484], [-148, 466]], [[-20, 457], [-60, 452], [-90, 448], [-116, 452]]]);
+  ribbon(504, [[0, 452], [60, 404], [160, 408], [164, 452], [166, 500], [70, 494], [0, 466], [0, 462], [0, 456], [0, 452]],
+    [150, 400], [20, 505], [[[14, 452], [60, 428], [110, 420], [146, 440]], [[14, 462], [60, 478], [110, 484], [148, 466]], [[20, 457], [60, 452], [90, 448], [116, 452]]]);
+  ribbon(505, straight([-30, 438], [30, 438], [26, 482], [-26, 482]), [-30, 440], [30, 482],
+    [[[-22, 444], [-8, 452], [8, 452], [22, 444]], [[-20, 476], [-8, 468], [8, 468], [20, 476]]], { knot: true });
 
   // Handwritten names, and the motto under the ribbon.
   const labels = [
@@ -197,5 +257,7 @@ export function buildBouquet() {
     const [x, y] = s.rim[mix(9, i) % s.rim.length];
     sparks.push({ x, y, r: 0.4 + (mix(13, i) / 4294967296) ** 3 * 1.8, tone: i % 3 });
   }
-  return { shapes, labels, roses, halos, sparks, home: { x: 0, y: 96 }, size: { width: 1340, height: 1800 } };
+  const sprigs = SPRIGS.map((ends, i) => sprig(ends, mix(600, i)));
+  const clasp = { x: 0, y: 460 + DROP, w: 72 };
+  return { shapes, sprigs, sprigsUnder, clasp, labels, roses, halos, sparks, home: { x: 0, y: 96 }, size: { width: 1340, height: 1800 } };
 }

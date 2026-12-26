@@ -86,8 +86,59 @@ export function createRenderer(ctx, scene) {
   const art = scene.shapes.map((s) => {
     const gradient = ctx.createLinearGradient(...s.from, ...s.to);
     s.stops.forEach((color, i) => gradient.addColorStop(i / (s.stops.length - 1), color));
-    return { box: s.box, body: path(s.points, true), rim: path(s.rim), gradient, rimColor: s.rimColor, R: s.R };
+    const veins = new Path2D();
+    for (const line of s.veins ?? []) line.forEach(([x, y], i) => (i ? veins.lineTo(x, y) : veins.moveTo(x, y)));
+    // Petals get depth: shadow pooled at the base, light caught near the lip.
+    let shade = null, sheen = null;
+    if (s.kind === 'petal') {
+      const span = Math.max(s.box[2] - s.box[0], s.box[3] - s.box[1]);
+      const pool = (at, radius, inner, outer) => {
+        const g = ctx.createRadialGradient(...at, 0, ...at, radius);
+        g.addColorStop(0, inner);
+        g.addColorStop(1, outer);
+        return g;
+      };
+      shade = pool(s.from, span * 0.62, '#000000a0', '#00000000');
+      sheen = pool(s.to, span * 0.55, s.rimColor + '3a', s.rimColor + '00');
+    }
+    const silk = s.kind === 'ribbon';
+    return {
+      box: s.box, body: path(s.points, true), rim: path(s.rim), gradient, rimColor: s.rimColor, R: s.R,
+      veins, shade, sheen,
+      veinColor: silk ? '#ff9db4' : s.rimColor,
+      veinWidth: silk ? 3.2 : 0.9,
+      veinAlpha: silk ? 0.3 : s.kind === 'leaf' ? 0.32 : 0.17,
+    };
   });
+  const sprigStems = new Path2D(), blossoms = new Path2D(), hearts = new Path2D();
+  for (const sprig of scene.sprigs) {
+    for (const [a, b, c] of sprig.stems) {
+      sprigStems.moveTo(...a);
+      sprigStems.quadraticCurveTo(...b, ...c);
+    }
+    for (const { x, y, r } of sprig.blooms) {
+      for (let i = 0; i < 5; i++) {
+        const angle = (i / 5) * 6.283 + x;
+        const px = x + Math.cos(angle) * r * 0.75, py = y + Math.sin(angle) * r * 0.75;
+        blossoms.moveTo(px + r * 0.6, py);
+        blossoms.arc(px, py, r * 0.6, 0, 6.283);
+      }
+      hearts.moveTo(x + r * 0.35, y);
+      hearts.arc(x, y, r * 0.35, 0, 6.283);
+    }
+  }
+
+  // A golden infinity holds the bow.
+  const clasp = new Path2D();
+  const { x: cx, y: cy, w: cw } = scene.clasp;
+  for (let i = 0; i <= 80; i++) {
+    const t = (i / 80) * 6.283, d = 1 + Math.sin(t) ** 2;
+    const x = cx + (cw / 2) * (Math.cos(t) / d), y = cy + cw * 0.62 * ((Math.sin(t) * Math.cos(t)) / d);
+    if (i) clasp.lineTo(x, y);
+    else clasp.moveTo(x, y);
+  }
+  const gold = ctx.createLinearGradient(cx - cw / 2, cy - 14, cx + cw / 2, cy + 14);
+  ['#8a5a22', '#ffe3a8', '#b5812f', '#fff2cc', '#8a5a22'].forEach((c, i) => gold.addColorStop(i / 4, c));
   const glows = scene.halos.map((h) => ({ ...h, sprite: glowSprite(h.color) }));
   const sparks = ['#ffffff', CHAMPAGNE, '#ffb3cd'].map((color, tone) => {
     const p = new Path2D();
@@ -128,7 +179,21 @@ export function createRenderer(ctx, scene) {
     }
 
     ctx.lineJoin = ctx.lineCap = 'round';
-    for (const a of art) {
+    const babysBreath = () => {
+      ctx.globalAlpha = 0.8;
+      ctx.strokeStyle = '#4f7a5e';
+      ctx.lineWidth = Math.min(1.6, 2 / cam.k);
+      ctx.stroke(sprigStems);
+      ctx.globalAlpha = 0.88;
+      ctx.fillStyle = '#f4c3d6';
+      ctx.fill(blossoms);
+      ctx.fillStyle = '#fff1d6';
+      ctx.fill(hearts);
+    };
+
+    for (let i = 0; i < art.length; i++) {
+      if (i === scene.sprigsUnder) babysBreath();
+      const a = art[i];
       if (!visible(a.box)) continue;
       // a soft shadow cast on whatever lies beneath
       ctx.globalAlpha = 0.5;
@@ -138,6 +203,16 @@ export function createRenderer(ctx, scene) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = a.gradient;
       ctx.fill(a.body);
+      if (a.shade) {
+        ctx.fillStyle = a.shade;
+        ctx.fill(a.body);
+        ctx.fillStyle = a.sheen;
+        ctx.fill(a.body);
+      }
+      ctx.strokeStyle = a.veinColor;
+      ctx.globalAlpha = a.veinAlpha;
+      ctx.lineWidth = Math.min(a.veinWidth, (a.veinWidth * 1.4) / cam.k);
+      ctx.stroke(a.veins);
       ctx.strokeStyle = a.rimColor;
       ctx.globalAlpha = 0.16;
       ctx.lineWidth = Math.min(a.R * 0.04, 8 / cam.k);
@@ -145,6 +220,13 @@ export function createRenderer(ctx, scene) {
       ctx.globalAlpha = 0.7;
       ctx.lineWidth = Math.min(a.R * 0.008, 1.8 / cam.k);
       ctx.stroke(a.rim);
+    }
+
+    for (const [color, width, alpha] of [['#000000', 11, 0.6], [gold, 6.5, 1], ['#fff6da', 1.6, 0.8]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.globalAlpha = alpha;
+      ctx.stroke(clasp);
     }
 
     if (far > 0) {

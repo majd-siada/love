@@ -160,3 +160,13 @@ test('in a small window every named rose still shows a compliment at full view',
     assert.ok(shown.some((p) => p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1), `${name.theme} is silent`);
   }
 });
+
+test('the bouquet is dressed: veins, baby\'s breath behind the roses, and a clasp on the bow', () => {
+  assert.ok(scene.shapes.filter((s) => s.kind === 'petal' || s.kind === 'leaf').every((s) => s.veins.length >= 3));
+  assert.ok(scene.sprigs.length >= 10 && scene.sprigs.every((s) => s.blooms.length >= 6));
+  assert.ok(scene.sprigsUnder <= scene.shapes.findIndex((s) => s.kind === 'petal'));
+  const knot = scene.shapes.find((s) => s.kind === 'ribbon' && s.knot);
+  const [x0, y0, x1, y1] = knot.box;
+  const { x, y } = scene.clasp;
+  assert.ok(x > x0 && x < x1 && y > y0 && y < y1);
+});
