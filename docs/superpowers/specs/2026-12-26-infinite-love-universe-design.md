@@ -78,3 +78,11 @@ Supersedes the drawn bouquet and the earlier phrase rules above.
 - **Repeats:** none within a visit until a theme is used up; lines unseen on
   earlier visits come first (localStorage). Near-duplicates are checked by
   words and common synonyms, not by meaning.
+
+## Revision: multi-resolution artwork
+
+`data/art.json` names an overview picture and sharper layers over it: tiles of
+the master, then per-rose close-ups. `src/detail.js` fetches only those on
+screen once the view is dense enough, and keeps a bounded number.
+`scripts/slice-art.mjs` produces them; see `docs/art-prompts.md`. World
+coordinates stay 1672×941.

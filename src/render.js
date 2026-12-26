@@ -31,7 +31,7 @@ function paintSky(width, height) {
   return c;
 }
 
-export function createRenderer(ctx, art, book) {
+export function createRenderer(ctx, art, book, detail) {
   const ruler = document.createElement('canvas').getContext('2d');
   ruler.font = fontFor(100);
   const widths = new Map();
@@ -86,6 +86,7 @@ export function createRenderer(ctx, art, book) {
     ctx.setTransform(k, 0, 0, k, W / 2 - cam.x * k, H / 2 - cam.y * k);
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(art, 0, 0, ART.width, ART.height);
+    detail.draw(ctx, seen, k);
 
     // Words are placed in screen pixels, so they are vector-sharp at any depth.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

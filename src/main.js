@@ -2,7 +2,8 @@ import { createCamera, zoomAt, pan, settle } from './camera.js';
 import { fontFor } from './fonts.js';
 import { backingRatio } from './quality.js';
 import { ART, PAINTED } from './scene.js';
-import { loadArtwork } from './artwork.js';
+import { loadArtwork, loadLayer } from './artwork.js';
+import { createDetail } from './detail.js';
 import { createPhraseBook } from './phrasebook.js';
 import { createRenderer } from './render.js';
 import { attachInput } from './input.js';
@@ -19,8 +20,9 @@ const json = async (path) => {
 };
 
 // The picture, the fonts and a first helping of lines, before anything shows.
+const picture = await json('data/art.json');
 const [art, manifest] = await Promise.all([
-  loadArtwork(ART, PAINTED),
+  loadArtwork(picture.base, ART, PAINTED),
   json('data/phrases/index.json'),
   document.fonts.load(fontFor(40)),
 ]);
@@ -30,7 +32,14 @@ const book = createPhraseBook({
   store: localStorage,
 });
 await book.ready();
-const render = createRenderer(ctx, art, book);
+const detail = createDetail({
+  layers: picture.layers,
+  // Each piece can be 16 MB once decoded, so phones keep fewer.
+  limit: matchMedia('(pointer: coarse)').matches ? 4 : 10,
+  load: (layer) => loadLayer(layer, ART),
+  onReady: () => schedule(),
+});
+const render = createRenderer(ctx, art, book, detail);
 const home = { x: ART.width / 2, y: ART.height / 2 };
 addEventListener('pagehide', book.save);
 let saving = 0;

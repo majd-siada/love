@@ -2,7 +2,7 @@
 // world coordinates: where its painted words are, and where new ones may go.
 import { boxOf } from './shapes.js';
 
-export const ART = { src: 'assets/bouquet.webp', width: 1672, height: 941, roses: 1180 };
+export const ART = { width: 1672, height: 941, roses: 1180 };
 
 /** Boxes around the words painted into the picture, to be erased. */
 export const PAINTED = [
