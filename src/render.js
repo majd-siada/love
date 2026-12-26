@@ -61,6 +61,7 @@ export function createRenderer(ctx, book) {
   let taken = null; // the camera it was taken from
   let whole = null; // the entire bouquet, for when the view outruns the snapshot
   let density = 0;
+  let glow = null; // the words' own light, softly spread
 
   /** Set `list` and whatever lies beneath it, for a camera given in device pixels. */
   function write(g, list, k, ox, oy, width, height, record) {
@@ -72,7 +73,13 @@ export function createRenderer(ctx, book) {
       if (x + half < 0 || x - half > width || y + px < 0 || y - px > height) continue;
       const s = px / UNIT;
       g.setTransform(s, 0, 0, s, x, y);
-      g.fillStyle = line.color;
+      let paint = line.color;
+      if (Array.isArray(paint)) {
+        paint = g.createLinearGradient((-line.em * UNIT) / 2, 0, (line.em * UNIT) / 2, 0);
+        paint.addColorStop(0, line.color[0]);
+        paint.addColorStop(1, line.color[1]);
+      }
+      g.fillStyle = paint;
       g.fillText(line.text, 0, 0);
       // Small letters are set twice, a fraction apart, so petals keep their
       // colour from afar. (Outlining them costs many times more.)
@@ -105,7 +112,27 @@ export function createRenderer(ctx, book) {
       density = wanted;
       whole = layer(Math.ceil(ART.width * density), Math.ceil(ART.height * density));
       write(prepare(whole.getContext('2d')), lines, density, 0, 0, whole.width, whole.height, false);
+      // Shrunk in halves, then stretched back: a blur of the words themselves.
+      let small = whole;
+      for (let i = 0; i < 3; i++) {
+        const next = layer(Math.ceil(small.width / 2), Math.ceil(small.height / 2));
+        next.getContext('2d').drawImage(small, 0, 0, next.width, next.height);
+        small = next;
+      }
+      glow = small;
     }
+  }
+
+  /** Brighten the whole with its own light; it fades as you come closer. */
+  function bloom(k, ox, oy, view) {
+    const strength = Math.min(1, ((view.fit * view.dpr) / k) ** 1.5);
+    if (strength < 0.05) return;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.85 * strength;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(glow, ox, oy, ART.width * k, ART.height * k);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   return function render(cam, view, moving) {
@@ -129,6 +156,7 @@ export function createRenderer(ctx, book) {
           ctx.drawImage(sky, x, y, W * r, H * r, x, y, W * r, H * r);
           ctx.drawImage(snap, x, y, W * r, H * r);
         }
+        bloom(k, ox, oy, view);
         return { drawn: 0, total: lines.length, sharp: false };
       }
     }
@@ -139,6 +167,7 @@ export function createRenderer(ctx, book) {
     const drawn = write(prepare(g), lines, k, ox, oy, W, H, true);
     taken = { k, ox, oy };
     ctx.drawImage(snap, 0, 0);
+    bloom(k, ox, oy, view);
     return { drawn, total: lines.length, sharp: true };
   };
 }

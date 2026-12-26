@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { row, typeset, finer } from '../src/typeset.js';
+import { row, typeset, finer, tint } from '../src/typeset.js';
 import { buildBouquet, ART } from '../src/bouquet.js';
 
 const widthOf = (text) => text.length * 0.45;
@@ -54,4 +54,11 @@ test('a row never grows wider than its place', () => {
 
 test('finer phrases are set once and then kept', () => {
   assert.equal(finer(bouquet[0], take, widthOf), finer(bouquet[0], take, widthOf));
+});
+
+test('petals are lit at the lip and darken toward the base', () => {
+  const tones = ['#ffcccc', '#cc2244', '#440011'];
+  const sum = (css) => css.match(/\d+/g).reduce((a, b) => a + Number(b), 0);
+  const steps = [0, 0.3, 0.6, 1].map((depth) => sum(tint(tones, depth)));
+  assert.deepEqual(steps, [...steps].sort((a, b) => b - a));
 });

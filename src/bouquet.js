@@ -23,7 +23,7 @@ const TONES = {
 export const ROSES = [
   { theme: 'passion', at: [603, 78, 56, 48], turn: 25 },
   { theme: 'devotion', at: [1392, 192, 60, 54], turn: -30 },
-  { theme: 'desire', at: [820, 122, 158, 108], turn: 8 },
+  { theme: 'desire', at: [820, 134, 158, 108], turn: 8 },
   { theme: 'adoration', at: [497, 226, 150, 122], turn: -16 },
   { theme: 'eternal', at: [1160, 222, 160, 130], turn: 18 },
   { theme: 'passion', at: [368, 440, 134, 120], turn: -26 },
@@ -36,13 +36,17 @@ export const ROSES = [
 // Petals from back to front: [from°, to°, outer edge, depth, shift x, shift y].
 // 90° points down. The shifts lean the heart off centre, as a real rose does.
 const PETALS = [
-  [192, 348, 1.06, 0.6, 0, 0.03], [118, 244, 1.02, 0.58, -0.03, 0], [296, 422, 1.02, 0.58, 0.03, 0],
-  [172, 296, 0.82, 0.44, -0.05, -0.02], [256, 390, 0.78, 0.44, 0.07, 0],
-  [80, 292, 0.6, 0.3, -0.03, -0.1], [196, 400, 0.49, 0.25, 0.06, -0.16],
-  [-10, 210, 0.38, 0.2, 0, -0.12], [146, 404, 0.27, 0.15, -0.03, -0.17],
-  [-34, 116, 0.66, 0.34, 0.07, -0.07], [66, 218, 0.72, 0.36, -0.06, -0.04],
-  [106, 232, 0.97, 0.42, 0, -0.02], [-52, 74, 0.97, 0.42, 0, -0.02], [16, 164, 1.07, 0.56, 0, 0],
+  [190, 350, 1.08, 0.62, 0, 0.03], [116, 246, 1.03, 0.6, -0.03, 0], [294, 424, 1.03, 0.6, 0.03, 0],
+  [170, 300, 0.84, 0.46, -0.06, -0.02], [252, 392, 0.8, 0.46, 0.08, 0],
+  [86, 296, 0.62, 0.3, -0.03, -0.09], [210, 420, 0.52, 0.25, 0.07, -0.14],
+  // the heart: each petal turned further than the last, winding inward
+  [-18, 188, 0.43, 0.21, 0.01, -0.09], [118, 322, 0.34, 0.17, -0.05, -0.15],
+  [252, 462, 0.27, 0.14, 0.02, -0.19], [30, 236, 0.19, 0.1, 0.03, -0.14],
+  // the cups in front
+  [-36, 118, 0.68, 0.34, 0.07, -0.07], [62, 220, 0.74, 0.36, -0.06, -0.04],
+  [104, 236, 0.98, 0.42, -0.01, -0.02], [-56, 76, 0.98, 0.42, 0.01, -0.02], [14, 166, 1.09, 0.56, 0, 0.01],
 ];
+const BACK = 5; // petals behind the heart, which catch less light
 
 const RAD = Math.PI / 180;
 
@@ -50,7 +54,7 @@ function shape(theme, tone, size, points) {
   return { theme, tones: TONES[tone], size, points, box: boxOf(points) };
 }
 
-/** A crescent with a gently ruffled outer lip. */
+/** A cupped crescent: a ruffled lip drawn to a soft point, thicker on one side. */
 function petal([x, y, rx, ry], [from, to, outer, depth, sx, sy], turn) {
   const cx = x + sx * rx, cy = y + sy * ry;
   const edge = (t, r) => {
@@ -58,19 +62,31 @@ function petal([x, y, rx, ry], [from, to, outer, depth, sx, sy], turn) {
     return [cx + Math.cos(a) * rx * r, cy + Math.sin(a) * ry * r];
   };
   const out = [];
-  for (let i = 0; i <= 28; i++) out.push(edge(i / 28, outer * (1 + 0.06 * Math.sin((i / 28) * 9.42 + from) * Math.sin((i / 28) * Math.PI) - 0.07 * ((2 * i) / 28 - 1) ** 4)));
-  for (let i = 27; i > 0; i--) out.push(edge(i / 28, outer - depth * Math.sin((i / 28) * Math.PI) ** 0.55));
+  for (let i = 0; i <= 36; i++) {
+    const t = i / 36, mid = Math.sin(t * Math.PI);
+    const ruffle = 0.045 * Math.sin(t * 15 + from) * mid;
+    const point = 0.09 * Math.max(0, 1 - Math.abs(t - 0.5) * 5) ** 2;
+    out.push(edge(t, outer * (1 + ruffle + point - 0.09 * (2 * t - 1) ** 4)));
+  }
+  for (let i = 35; i > 0; i--) out.push(edge(i / 36, outer - depth * Math.sin((i / 36) ** 0.8 * Math.PI) ** 0.55));
   return out;
 }
 
+/** Light falls from the upper left, and less of it reaches the back. */
 function rose({ theme, at, turn }) {
   const scale = Math.min(1, at[2] / 150);
-  const parts = PETALS.map((p) => shape(theme, theme,
-    Math.max(1.6, Math.min(4.6, p[3] * at[3] / 13) * Math.max(0.6, scale)), petal(at, p, turn)));
+  const parts = PETALS.map((p, i) => {
+    const points = petal(at, p, turn);
+    const [x0, y0, x1, y1] = boxOf(points);
+    const side = ((x0 + x1) / 2 - at[0]) / at[2] + ((y0 + y1) / 2 - at[1]) / at[3];
+    const light = (i < BACK ? 0.86 : 1.04) - 0.1 * side;
+    const size = Math.max(1.6, Math.min(4.4, (p[3] * at[3]) / 13) * Math.max(0.6, scale));
+    return { ...shape(theme, theme, size, points), light };
+  });
   // The bud at the very heart sits above the petals behind it, under the cups.
-  parts.splice(9, 0, shape(theme, theme, Math.max(1.4, 2.4 * scale),
+  parts.splice(11, 0, shape(theme, theme, Math.max(1.4, 2.2 * scale),
     Array.from({ length: 20 }, (_, i) =>
-      [at[0] + Math.cos(i * 0.314) * at[2] * 0.11, at[1] + at[3] * (Math.sin(i * 0.314) * 0.11 - 0.16)])));
+      [at[0] + Math.cos(i * 0.314) * at[2] * 0.09, at[1] + at[3] * (Math.sin(i * 0.314) * 0.09 - 0.14)])));
   return parts;
 }
 
@@ -144,24 +160,29 @@ export function buildBouquet() {
     out.push(band(smooth([[840 + x * 0.4, 780], [840 + x, 830], [840 + x * 1.6, 880], [840 + x * 2.1, 934]]), 11, 'devotion', 'leaf', 2.8));
   }
 
-  const ribbon = (points, size = 3.6) => out.push(shape('passion', 'satin', size, points));
-  const loop = (s) => [...smooth([[840, 728], [840 + s * 100, 640], [840 + s * 262, 650], [840 + s * 272, 732]]),
-    ...smooth([[840 + s * 272, 732], [840 + s * 282, 826], [840 + s * 118, 826], [840, 772]])];
-  ribbon(loop(-1));
-  ribbon(loop(1));
+  const ribbon = (points, light = 1, size = 3.6) => out.push({ ...shape('passion', 'satin', size, points), light });
+  for (const s of [-1, 1]) {
+    const at = (x, y) => [840 + s * x, y];
+    const top = [at(0, 728), at(100, 640), at(262, 650), at(272, 732)];
+    const under = [at(272, 732), at(282, 826), at(118, 826), at(0, 772)];
+    ribbon([...smooth(top), ...smooth(under)], 0.72);
+    // the near face of the loop, lit, leaving the hollow dark behind it
+    ribbon([...smooth(top), ...smooth([at(272, 732), at(196, 684), at(96, 712), at(0, 744)])], 1.12);
+    ribbon([...smooth([at(0, 756), at(96, 772), at(190, 760), at(268, 742)]), ...smooth(under)], 0.95);
+  }
   for (const s of [-1, 1]) {
     ribbon([...smooth([[840 + s * 8, 770], [840 + s * 80, 800], [840 + s * 130, 860], [840 + s * 214, 912]]),
       [840 + s * 166, 908], [840 + s * 152, 938], ...smooth([[840 + s * 110, 896], [840 + s * 70, 850], [840 + s * 36, 812], [840 - s * 4, 778]])]);
   }
-  ribbon([[800, 722], [880, 722], [872, 780], [808, 780]], 3);
+  ribbon([[806, 716], [874, 716], [868, 786], [812, 786]], 0.62, 3);
 
   // The infinity clasp, two golden rings that meet.
   for (const s of [-1, 1]) {
     const ring = Array.from({ length: 33 }, (_, i) => {
       const a = (i / 32) * 6.2832;
-      return [840 + s * 26 - s * Math.cos(a) * 26, 750 + Math.sin(a) * 17];
+      return [840 + s * 38 - s * Math.cos(a) * 38, 750 + Math.sin(a) * 24];
     });
-    out.push(band(ring, 8, 'eternal', 'gold', 1.8));
+    out.push(band(ring, 13, 'eternal', 'gold', 2.4));
   }
   return out;
 }
