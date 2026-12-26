@@ -9,6 +9,8 @@ const GAP = 0.45; // between phrases of one row, in ems
 const SMALLEST = 0.62; // how far a phrase may shrink to fit a narrow place
 const LARGEST = 1.12;
 const CLEAR = 2.6; // dark air between one petal and the next, in world units
+// Larger words mean fewer rows, so the library has to repeat itself less.
+export const WORDS = 1.25;
 export const CHILD = 0.12; // the size of the finer line beneath a line
 const DROP = 0.53; // and how far beneath, both in ems of the line above
 
@@ -90,7 +92,8 @@ export function row(width, size, take, widthOf, largest = LARGEST) {
 export function typeset(shapes, take, widthOf) {
   const out = [];
   for (let i = shapes.length - 1; i >= 0; i--) {
-    const { points, box, size, theme } = shapes[i];
+    const { points, box, theme } = shapes[i];
+    const size = shapes[i].size * WORDS;
     const above = shapes.slice(i + 1).filter((o) =>
       o.box[0] < box[2] && o.box[2] > box[0] && o.box[1] < box[3] && o.box[3] > box[1]);
     const up = size * ABOVE, down = size * BELOW;
