@@ -70,3 +70,5 @@ export const inside = (points, y0, y1) => subtract(cross(points, y0), union(edge
 
 /** x ranges of a band that the polygon touches anywhere. */
 export const touched = (points, y0, y1) => union([...cross(points, y0), ...edges(points, y0, y1)]);
+
+export const contains = (points, x, y) => cross(points, y).some(([a, b]) => x >= a && x <= b);

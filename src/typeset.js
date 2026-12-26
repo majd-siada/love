@@ -1,7 +1,7 @@
 // Sets whole, straight, horizontal phrases inside outlines. A row is fitted to
 // its petal by choosing phrases and then sizing them evenly, never by bending
 // or stretching letters.
-import { inside, subtract, touched, union } from './shapes.js';
+import { contains, inside, subtract, touched, union } from './shapes.js';
 
 const PITCH = 1.16; // row spacing, in ems
 const ABOVE = 0.52, BELOW = 0.74; // the room a row and its finer line take, in ems
@@ -37,8 +37,22 @@ export function tint(tones, depth, light = 1) {
   return `rgb(${from.map((c, i) => Math.min(255, Math.round((c + (to[i] - c) * step) * light))).join(',')})`;
 }
 
+/**
+ * How much light reaches a point of a rose: a rounded head lit from the upper
+ * left, dim down among the inner petals, and shaded by whatever overhangs it.
+ */
+function lit({ form, light = 1 }, above, x, y) {
+  if (!form) return light;
+  const u = (x - form.x) / form.rx, v = (y - form.y) / form.ry;
+  const round = 1.04 - 0.4 * Math.max(-0.7, Math.min(1, u * 0.6 + v * 0.8));
+  const hollow = 0.74 + 0.26 * Math.min(1, Math.hypot(u, v + 0.2) / 0.6);
+  const reach = form.ry * 0.07;
+  const cast = above.some((o) => o.form === form && contains(o.points, x - reach * 0.6, y - reach)) ? 0.46 : 1;
+  return Math.round(light * round * hollow * cast * 12) / 12;
+}
+
 /** One colour, or two where the petal's curve carries the light across a line. */
-function shade({ points, tones, light }, x, y, half) {
+function shade({ points, tones }, light, x, y, half) {
   const at = (px) => {
     const [top, bottom] = span(points, px);
     return tint(tones, bottom > top ? (y - top) / (bottom - top) : 0.5, light);
@@ -92,7 +106,7 @@ export function typeset(shapes, take, widthOf) {
           line.x += a;
           line.y = y;
           line.theme = theme;
-          line.color = shade(shapes[i], line.x, y, (line.em * line.size) / 2);
+          line.color = shade(shapes[i], lit(shapes[i], above, line.x, y), line.x, y, (line.em * line.size) / 2);
           out.push(line);
         }
       }

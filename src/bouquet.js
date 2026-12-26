@@ -54,12 +54,26 @@ function shape(theme, tone, size, points) {
   return { theme, tones: TONES[tone], size, points, box: boxOf(points) };
 }
 
+const LIFT = 0.32; // how far the heart stands above the rim, in face radii
+const SQUASH = 0.93;
+
+/**
+ * A rose seen from a little above: points near its axis stand toward the viewer
+ * and so ride higher, which deepens the front cup and narrows the back petals.
+ * `u`, `v` are in face radii; `roll` leans the whole head outward.
+ */
+export function project(u, v, roll) {
+  const r = Math.min(1, Math.hypot(u, v));
+  const y = v * SQUASH - LIFT * (1 - r * r);
+  return [u * Math.cos(roll) - y * Math.sin(roll), u * Math.sin(roll) + y * Math.cos(roll)];
+}
+
 /** A cupped crescent: a ruffled lip drawn to a soft point, thicker on one side. */
-function petal([x, y, rx, ry], [from, to, outer, depth, sx, sy], turn) {
-  const cx = x + sx * rx, cy = y + sy * ry;
+function petal([x, y, rx, ry], [from, to, outer, depth, sx, sy], turn, roll) {
   const edge = (t, r) => {
     const a = (from + turn + (to - from) * t) * RAD;
-    return [cx + Math.cos(a) * rx * r, cy + Math.sin(a) * ry * r];
+    const [u, v] = project(sx + Math.cos(a) * r, sy + Math.sin(a) * r, roll);
+    return [x + u * rx, y + v * ry];
   };
   const out = [];
   for (let i = 0; i <= 36; i++) {
@@ -72,21 +86,29 @@ function petal([x, y, rx, ry], [from, to, outer, depth, sx, sy], turn) {
   return out;
 }
 
+// The swelling underside of the head, seen below the front cups.
+const BELLY = [22, 158, 1.19, 0.5, 0, 0];
+
 /** Light falls from the upper left, and less of it reaches the back. */
 function rose({ theme, at, turn }) {
   const scale = Math.min(1, at[2] / 150);
-  const parts = PETALS.map((p, i) => {
-    const points = petal(at, p, turn);
+  const roll = Math.max(-0.4, Math.min(0.4, (at[0] - 840) / 1300));
+  const form = { x: at[0], y: at[1], rx: at[2], ry: at[3] };
+  const parts = [BELLY, ...PETALS].map((p, n) => {
+    const i = n - 1; // the belly comes before the first petal
+    const points = petal(at, p, i < 0 ? 0 : turn, roll);
     const [x0, y0, x1, y1] = boxOf(points);
     const side = ((x0 + x1) / 2 - at[0]) / at[2] + ((y0 + y1) / 2 - at[1]) / at[3];
-    const light = (i < BACK ? 0.86 : 1.04) - 0.1 * side;
+    const light = i < 0 ? 0.62 : (i < BACK ? 0.86 : 1.04) - 0.1 * side;
     const size = Math.max(1.6, Math.min(4.4, (p[3] * at[3]) / 13) * Math.max(0.6, scale));
-    return { ...shape(theme, theme, size, points), light };
+    return { ...shape(theme, theme, size, points), light, form };
   });
   // The bud at the very heart sits above the petals behind it, under the cups.
-  parts.splice(11, 0, shape(theme, theme, Math.max(1.4, 2.2 * scale),
-    Array.from({ length: 20 }, (_, i) =>
-      [at[0] + Math.cos(i * 0.314) * at[2] * 0.09, at[1] + at[3] * (Math.sin(i * 0.314) * 0.09 - 0.14)])));
+  const bud = Array.from({ length: 20 }, (_, i) => {
+    const [u, v] = project(0.02 + Math.cos(i * 0.314) * 0.09, -0.14 + Math.sin(i * 0.314) * 0.09, roll);
+    return [at[0] + u * at[2], at[1] + v * at[3]];
+  });
+  parts.splice(12, 0, { ...shape(theme, theme, Math.max(1.4, 2.2 * scale), bud), form });
   return parts;
 }
 

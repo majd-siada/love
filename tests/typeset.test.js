@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { row, typeset, finer, tint } from '../src/typeset.js';
-import { buildBouquet, ART } from '../src/bouquet.js';
+import { buildBouquet, project, ART } from '../src/bouquet.js';
 
 const widthOf = (text) => text.length * 0.45;
 const phrases = ['You are lovely.', 'My heart is your home.', 'I adore you.', 'Stay with me tonight, love.'];
@@ -61,4 +61,12 @@ test('petals are lit at the lip and darken toward the base', () => {
   const sum = (css) => css.match(/\d+/g).reduce((a, b) => a + Number(b), 0);
   const steps = [0, 0.3, 0.6, 1].map((depth) => sum(tint(tones, depth)));
   assert.deepEqual(steps, [...steps].sort((a, b) => b - a));
+});
+
+test('a rose is a raised heart inside a deeper front cup', () => {
+  const [, heart] = project(0, 0, 0);
+  const [, front] = project(0, 1, 0);
+  const [, back] = project(0, -1, 0);
+  assert.ok(heart < -0.2, 'the heart stands up');
+  assert.ok(front - heart > heart - back, 'the front wall is taller than the back');
 });
