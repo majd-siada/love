@@ -55,3 +55,12 @@ This replaces the letters-filled-with-words model and the curved layout above.
 - **Performance:** the cause of the lag was a full repaint with one draw per
   letter and new gradients every frame. Now one draw per phrase, with outlines,
   gradients, glows and starfield built once.
+
+## Revision: short compliments
+
+- Poems are gone. Every phrase is a compliment of 2–7 words (`src/compliments.js`).
+- Seven rose themes: Romance, Sensuality, Adoration, Passion, Devotion, Desire,
+  Eternal Love.
+- One phrase per petal, on one line, sized to its petal. Each named rose has a
+  broad front petal whose compliment reads at full view.
+- Past about 6× zoom, airy layers of single-line compliments take over.

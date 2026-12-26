@@ -2,13 +2,14 @@
 // gradients, glows and the starfield. A frame only places them.
 import { MAX_ZOOM } from './camera.js';
 import { fontFor } from './fonts.js';
-import { THEMES } from './verses.js';
-import { createLayout, spacing } from './text.js';
+import { THEMES } from './compliments.js';
+import { createLayout, placePetals } from './text.js';
 import { reveal } from './reveal.js';
 
 const CHAMPAGNE = '#f6e1bd';
-// The smallest phrases grow with the screen, within these bounds, in pixels.
-const basePx = (fit) => Math.min(14, Math.max(9.5, fit * 15));
+// Zoom at which the petals' own compliments have given way to the next layer.
+const HANDOVER = 6;
+const READABLE = 9; // nothing is drawn smaller than this, in pixels
 
 const path = (points, close) => {
   const p = new Path2D();
@@ -98,6 +99,7 @@ export function createRenderer(ctx, scene) {
     return { color, p };
   });
   let sky = null;
+  let petals = [], placedFor = 0;
 
   return function render(cam, view) {
     const { width, height, dpr, fit } = view;
@@ -157,28 +159,41 @@ export function createRenderer(ctx, scene) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const base = basePx(fit) / fit;
-    const depth = Math.log2(Math.min(zoom, MAX_ZOOM));
-    const level = Math.floor(depth + 1e-9);
+    // Placing takes a moment, so small window changes keep the arrangement.
+    if (!placedFor || Math.abs(Math.log(fit / placedFor)) > 0.12) petals = placePetals(scene.shapes, labels, widthOf, (placedFor = fit));
+    // Layer 0 is one compliment per petal; deeper layers follow, each half the size.
+    const base = 24 / (fit * HANDOVER);
+    const depth = Math.log2(Math.min(zoom, MAX_ZOOM) / (HANDOVER / 2));
+    const level = Math.max(0, Math.floor(depth + 1e-9));
     const { coarse, fine } = reveal(Math.max(0, depth - level));
-    let count = 0;
+    let count = 0, color = null, strength = -1;
+
+    const write = (p, alpha) => {
+      const { theme, color: own, kind } = scene.shapes[p.shape];
+      const next = kind === 'petal' ? THEMES[theme].colors[p.tone ?? p.shape % 3] : own;
+      if (next !== color) ctx.fillStyle = color = next;
+      if (alpha !== strength) ctx.globalAlpha = strength = alpha;
+      ctx.fillText(p.text, hw + (p.x - cam.x) * cam.k, hh + (p.y - cam.y) * cam.k);
+      count++;
+    };
 
     for (const [at, alpha] of [[level, coarse], [level + 1, fine]]) {
       if (alpha <= 0.01) continue;
-      const size = base / 2 ** at;
-      ctx.font = fontFor(size * cam.k);
-      let color = null, strength = 0;
-      layout(at, base, seen, (p) => {
-        const { kind, theme, color: own } = scene.shapes[p.shape];
-        // Petals mix their theme's three shades, so no layer reads as a slab.
-        const next = kind === 'petal' ? THEMES[theme].colors[p.tone] : own;
-        if (next !== color) ctx.fillStyle = color = next;
-        // The flowers speak loudest; paper and leaves murmur.
-        const voice = alpha * (kind === 'petal' ? 1 : 0.55);
-        if (voice !== strength) ctx.globalAlpha = strength = voice;
-        ctx.fillText(p.text, hw + (p.x - cam.x) * cam.k, hh + (p.y - cam.y) * cam.k);
-        count++;
-      });
+      if (at === 0) {
+        for (const p of petals) {
+          const px = p.size * cam.k;
+          // Small petals speak once you are close enough to hear them.
+          const near = px >= READABLE ? 1 : 0; // solid or absent, never faint
+          const [x0, y0, x1, y1] = [p.x - p.w / 2, p.y - p.size, p.x + p.w / 2, p.y + p.size];
+          if (near <= 0 || !visible([x0, y0, x1, y1])) continue;
+          ctx.font = fontFor(px);
+          write(p, alpha * near);
+        }
+      } else {
+        const size = base / 2 ** at;
+        ctx.font = fontFor(size * cam.k);
+        layout(at, base, seen, (p) => write(p, alpha * (scene.shapes[p.shape].kind === 'petal' ? 1 : 0.55)));
+      }
     }
 
     const named = Math.max(0, Math.min(1, 3.4 - zoom));
@@ -192,6 +207,6 @@ export function createRenderer(ctx, scene) {
       }
     }
     ctx.globalAlpha = 1;
-    return { phrases: count, level, layout, base, widthOf, rowPx: (base / 2 ** level) * cam.k * spacing(level).pitch };
+    return { phrases: count, level, layout, base, widthOf, petals };
   };
 }

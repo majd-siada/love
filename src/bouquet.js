@@ -1,28 +1,32 @@
 // The bouquet itself: petals, leaves, stems, wrapping and ribbon, as outlines
 // listed back to front. Words are set inside them by text.js.
 import { bezierPath, boxOf } from './shapes.js';
-import { THEMES, mix } from './verses.js';
+import { THEMES, mix } from './compliments.js';
 
 const RAD = Math.PI / 180;
 
+// Back row first. Seven named roses, one for each feeling, and four buds.
 const ROSES = [
-  // back row first
-  { theme: 'devotion', x: -262, y: -398, R: 92, tilt: -0.28, seed: 61 },
-  { theme: 'passion', x: 266, y: -392, R: 96, tilt: 0.3, seed: 67 },
-  { theme: 'eternal', x: 4, y: -346, R: 208, tilt: 0.03, seed: 11, name: true },
-  { theme: 'admiration', x: -420, y: 62, R: 84, tilt: -0.42, seed: 71 },
-  { theme: 'eternal', x: 422, y: 54, R: 88, tilt: 0.42, seed: 73 },
-  { theme: 'passion', x: -248, y: -122, R: 212, tilt: -0.16, seed: 23, name: true },
-  { theme: 'devotion', x: 250, y: -126, R: 208, tilt: 0.16, seed: 37, name: true },
-  { theme: 'desire', x: -156, y: 186, R: 200, tilt: -0.08, seed: 41, name: true },
-  { theme: 'admiration', x: 170, y: 184, R: 198, tilt: 0.1, seed: 53, name: true },
+  { theme: 'passion', x: -235, y: -485, R: 82, tilt: -0.3, seed: 61 },
+  { theme: 'devotion', x: 235, y: -485, R: 82, tilt: 0.3, seed: 67 },
+  { theme: 'desire', x: -548, y: -62, R: 78, tilt: -0.45, seed: 71 },
+  { theme: 'romance', x: 548, y: -62, R: 78, tilt: 0.45, seed: 73 },
+  { theme: 'adoration', x: 0, y: -446, R: 196, tilt: 0.02, seed: 11, name: 0.76 },
+  { theme: 'romance', x: -346, y: -238, R: 198, tilt: -0.16, seed: 23, name: 0.76 },
+  { theme: 'devotion', x: 346, y: -238, R: 198, tilt: 0.16, seed: 37, name: 0.76 },
+  { theme: 'eternal', x: 0, y: -52, R: 228, tilt: -0.02, seed: 79, name: 0.66 },
+  { theme: 'passion', x: -372, y: 130, R: 198, tilt: -0.1, seed: 41, name: true },
+  { theme: 'desire', x: 372, y: 130, R: 198, tilt: 0.1, seed: 53, name: true },
+  { theme: 'sensuality', x: 0, y: 322, R: 196, tilt: 0.03, seed: 83, name: true },
 ];
 
 // Petal body: shadowed at the base, glowing toward the lip.
 const HUES = {
   passion: ['#120003', '#4a0512', '#8c1028', '#ff6f86'],
   desire: ['#120010', '#420728', '#84154c', '#ff7cb8'],
-  admiration: ['#17040c', '#4c1428', '#8e3350', '#ffc9d6'],
+  adoration: ['#17040c', '#4c1428', '#8e3350', '#ffc9d6'],
+  romance: ['#190508', '#571520', '#9a3448', '#ffd3c4'],
+  sensuality: ['#140306', '#470a17', '#7d1a2c', '#ffab9c'],
   devotion: ['#0e0004', '#380713', '#6e1023', '#f2808f'],
   eternal: ['#0b041a', '#27104a', '#4b2482', '#cdaaff'],
 };
@@ -80,8 +84,9 @@ function rose({ theme, x, y, R, tilt, seed }) {
     [-0.46, 0.68], [-0.76, 0.34], [-0.72, -0.14]], [0, 0.75], [0, 0.0], [deep, mid, lit]);
   curl([[0.74, -0.18], [0.52, 0.18], [0.16, 0.08], [-0.12, 0.26], [-0.26, 0.42], [-0.16, 0.7], [0.08, 0.76],
     [0.48, 0.74], [0.8, 0.34], [0.74, -0.18]], [0, 0.78], [0.1, 0.1], [deep, mid, lit]);
-  curl([[-0.66, 0.54], [-0.3, 0.46], [0.3, 0.5], [0.66, 0.46], [0.52, 0.88], [0.22, 1], [0, 1],
-    [-0.26, 1], [-0.54, 0.86], [-0.66, 0.54]], [0, 1], [0, 0.45], [deep, mid, lit]);
+  // one broad petal in front, roomy enough for a whole compliment
+  curl([[-0.82, 0.1], [-0.4, 0.22], [0.4, 0.22], [0.82, 0.08], [0.84, 0.62], [0.5, 1], [0, 1],
+    [-0.5, 1], [-0.84, 0.64], [-0.82, 0.1]], [0, 1], [0, 0.2], [deep, mid, lit]);
   return out;
 }
 
@@ -124,9 +129,9 @@ const straight = (...corners) => {
   return out;
 };
 
-const DROP = 84;
-const down = ([x, y]) => [x, y + DROP];
-const lower = (s) => {
+const DROP = 250;
+const lower = (s, drop = DROP, wide = 1.15) => {
+  const down = ([x, y]) => [x * wide, y + drop];
   const points = s.points.map(down);
   return { ...s, points, box: boxOf(points), rim: s.rim.map(down), from: down(s.from), to: down(s.to) };
 };
@@ -136,18 +141,18 @@ export function buildBouquet() {
   const paper = ['#07020e', '#1b0b2c', '#33164a'];
 
   // Paper behind everything, opening like a cone.
-  shapes.push(sheet('paper', 'eternal', 201, [
+  shapes.push(lower(sheet('paper', 'eternal', 201, [
     [-478, -88], [-330, 40], [-150, -40], [0, -10], [150, -44], [330, 36], [482, -100],
     [420, 120], [240, 330], [92, 446], [30, 470], [-30, 470], [-92, 446], [-240, 330], [-420, 130], [-478, -88],
-  ], [0, 470], [0, -60], paper, '#8a62c4', [0, 29]));
+  ], [0, 470], [0, -60], paper, '#8a62c4', [0, 29]), 140, 1.2));
 
   [
-    [[-214, -250], [-478, -300]], [[228, -256], [486, -322]], [[-84, -396], [-226, -566]],
-    [[92, -396], [252, -548]], [[-290, -70], [-498, -176]], [[294, -76], [500, -184]],
-    [[-262, 66], [-488, 176]], [[268, 66], [494, 168]], [[-30, -420], [8, -590]],
-  ].forEach(([base, tip], i) => shapes.push(leaf(base, tip, 300 + i, i % 2 ? 'admiration' : 'devotion')));
+    [[-300, -330], [-590, -400]], [[300, -330], [590, -400]], [[-120, -500], [-268, -668]],
+    [[126, -500], [276, -656]], [[-420, -90], [-668, -190]], [[424, -96], [668, -200]],
+    [[-400, 130], [-640, 262]], [[406, 132], [644, 256]], [[-20, -520], [16, -686]],
+  ].forEach(([base, tip], i) => shapes.push(leaf(base, tip, 300 + i, i % 2 ? 'adoration' : 'devotion')));
 
-  for (const r of ROSES) shapes.push(stem([r.x * 0.82, r.y + r.R * 0.5], [r.x * 0.3, 380], [r.x * 0.045, 536], 7, mix(r.seed, 900)));
+  for (const r of ROSES) shapes.push(stem([r.x * 0.82, r.y + r.R * 0.5], [r.x * 0.3, 490], [r.x * 0.04, 665], 7, mix(r.seed, 900)));
   for (const r of ROSES) shapes.push(...rose(r));
 
   const gathered = shapes.length;
@@ -179,10 +184,12 @@ export function buildBouquet() {
 
   // Handwritten names, and the motto under the ribbon.
   const labels = [
-    ...ROSES.filter((r) => r.name).map((r) => ({ text: THEMES[r.theme].name, x: r.x, y: r.y + r.R * 0.45, size: 32 })),
-    { text: 'forever is not long, it is deep', x: 0, y: 716, size: 30 },
+    ...ROSES.filter((r) => r.name).map((r) => ({ text: THEMES[r.theme].name, x: r.x, y: r.y + r.R * (r.name === true ? 0.82 : r.name), size: 30 })),
+    { text: 'forever is not long, it is deep', x: 0, y: 892, size: 32 },
   ];
 
+  // Where each named rose sits, for whoever wants to check on it.
+  const roses = ROSES.filter((r) => r.name).map((r) => ({ theme: r.theme, box: [r.x - r.R, r.y - r.R, r.x + r.R, r.y + r.R] }));
   const halos = ROSES.map(({ x, y, R, theme }) => ({ x, y, R, color: HUES[theme][2] }));
   const sparks = [];
   for (let i = 0; i < 1400; i++) {
@@ -190,5 +197,5 @@ export function buildBouquet() {
     const [x, y] = s.rim[mix(9, i) % s.rim.length];
     sparks.push({ x, y, r: 0.4 + (mix(13, i) / 4294967296) ** 3 * 1.8, tone: i % 3 });
   }
-  return { shapes, labels, halos, sparks, home: { x: 0, y: 84 }, size: { width: 1060, height: 1450 } };
+  return { shapes, labels, roses, halos, sparks, home: { x: 0, y: 96 }, size: { width: 1340, height: 1800 } };
 }
