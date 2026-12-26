@@ -9,7 +9,7 @@ const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} != ${b}`);
 test('the point under the pointer stays put while zooming', () => {
   const cam = createCamera(0, 36, 0.5);
   const before = under(cam, 120, -80);
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 30; i++) {
     zoomAt(cam, 120, -80, 1.1);
     settle(cam, home, 0.5, 400, 300);
   }

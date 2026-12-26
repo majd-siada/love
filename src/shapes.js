@@ -1,17 +1,4 @@
-// Flat geometry: organic outlines, and the horizontal room inside them.
-
-/** Flatten a path of cubic segments: [start, c1, c2, end, c1, c2, end, ...]. */
-export function bezierPath(points, steps = 10) {
-  const out = [points[0]];
-  for (let i = 0; i + 3 < points.length; i += 3) {
-    const [a, b, c, d] = points.slice(i, i + 4);
-    for (let n = 1; n <= steps; n++) {
-      const t = n / steps, u = 1 - t;
-      out.push([0, 1].map((k) => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * d[k]));
-    }
-  }
-  return out;
-}
+// The horizontal room inside an outline.
 
 export function boxOf(points) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;

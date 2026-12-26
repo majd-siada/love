@@ -1,0 +1,30 @@
+{
+ "romance": [
+  "romance-1.json",
+  "romance-2.json"
+ ],
+ "sensuality": [
+  "sensuality-1.json",
+  "sensuality-2.json"
+ ],
+ "adoration": [
+  "adoration-1.json",
+  "adoration-2.json"
+ ],
+ "passion": [
+  "passion-1.json",
+  "passion-2.json"
+ ],
+ "devotion": [
+  "devotion-1.json",
+  "devotion-2.json"
+ ],
+ "desire": [
+  "desire-1.json",
+  "desire-2.json"
+ ],
+ "eternal": [
+  "eternal-1.json",
+  "eternal-2.json"
+ ]
+}

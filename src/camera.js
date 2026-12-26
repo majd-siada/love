@@ -2,7 +2,8 @@
 // scale. It never turns or drifts; only the visitor's hand changes it.
 // Screen coordinates are pixels measured from the centre of the viewport.
 
-export const MAX_ZOOM = 2 ** 20;
+// The picture has only so much detail; past this it is colour, not roses.
+export const MAX_ZOOM = 2 ** 5;
 
 export const createCamera = (x = 0, y = 0, k = 1) => ({ x, y, k });
 

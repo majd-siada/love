@@ -64,3 +64,17 @@ This replaces the letters-filled-with-words model and the curved layout above.
 - One phrase per petal, on one line, sized to its petal. Each named rose has a
   broad front petal whose compliment reads at full view.
 - Past about 6× zoom, airy layers of single-line compliments take over.
+
+## Revision: the reference picture and a curated phrase library
+
+Supersedes the drawn bouquet and the earlier phrase rules above.
+
+- **Artwork:** `assets/bouquet.webp` is the supplied reference. Its painted words
+  are erased in the browser at load (`src/artwork.js`); crisp vector lines are
+  set over it (`src/scene.js`, `src/render.js`). Zoom is capped at 32x.
+- **Library:** pre-written lines in `data/phrases/`, no generation at runtime.
+  To add a collection, add a file, list it in `index.json`, and run
+  `node scripts/check-library.mjs`.
+- **Repeats:** none within a visit until a theme is used up; lines unseen on
+  earlier visits come first (localStorage). Near-duplicates are checked by
+  words and common synonyms, not by meaning.
